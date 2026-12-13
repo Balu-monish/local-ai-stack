@@ -197,6 +197,7 @@ open-webui-functions/       Open WebUI add-ons (Save & erase)
 open-webui-custom/          optional de-branded Open WebUI image (Dockerfile + rebrand.py)
 research-agent/             the research agent (Python)
 local-ai-stack-plan.md      design notes, build phases and roadmap
+HANDOFF.md                  current state, history, errors and fixes, what's next
 ```
 
 ## Roadmap
