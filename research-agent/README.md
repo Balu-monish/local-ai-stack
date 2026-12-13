@@ -27,7 +27,6 @@ Options:
 | `--max-total-sources N` | 30 | Pages read across all rounds |
 | `--report-model` | gpt-oss:20b | `qwen3.5:9b` is faster but writes a weaker report |
 | `--notes-model` | qwen3.5:9b | Model that plans, takes notes and finds gaps |
-| `--direct` | off | Fetch pages over your normal connection instead of Tor (faster, fewer blocks, but sites see your IP). Searches still go through Tor |
 | `--no-save` | off | Print the report and write nothing to disk |
 
 Each gap round reads up to 8 more pages. A gap round that adds fewer than 8 notes ends the loop.
@@ -36,8 +35,8 @@ Needs Ollama (127.0.0.1:11434), SearXNG (127.0.0.1:8888), Docling (127.0.0.1:500
 
 ## Privacy
 
-- **Page fetches go through Tor** by default (`socks5h`, so DNS lookups go through Tor too), with the same headers Tor Browser sends.
-- **Kill switch:** before a run, the agent checks with check.torproject.org that its traffic really leaves through Tor. If not, it stops; it never falls back to a direct connection unless you pass `--direct`.
+- **The agent follows the stack's mode** (`..\stack-mode.ps1 tor|direct`). In **Tor mode** (default), page fetches go through Tor only (`socks5h`, so DNS lookups go through Tor too), with the same headers Tor Browser sends.
+- **Kill switch:** before a run, the agent checks with check.torproject.org that its traffic really leaves through Tor. If not, it stops. In Tor mode there is no per-run way around this. In **direct mode**, fetches use your normal connection.
 - **Searches** go through SearXNG, which itself only reaches the internet through Tor.
 - Searches use the `general` and `science` categories, so arXiv, PubMed, Crossref, Semantic Scholar and OpenAlex are included.
 - Expect more blocked pages than without Tor (many publishers refuse Tor exits) and slower fetches.
@@ -62,7 +61,7 @@ Each run writes a folder under `runs\`:
 - Notes must quote the page word for word; notes whose quote can't be found are dropped.
 - The report only sees notes, not pages, and cites by source number. The references list is built by code, so URLs can't be invented. Citations to sources with no notes are flagged.
 - Page text is treated as untrusted data in the prompts.
-- No page is fetched outside Tor unless you ask (`--direct`).
+- In Tor mode, no page is fetched outside Tor.
 
 ## Still to do
 

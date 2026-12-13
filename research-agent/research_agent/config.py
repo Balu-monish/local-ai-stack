@@ -2,6 +2,19 @@
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
+
+
+def stack_mode() -> str:
+    """The stack's network mode from the repo's .env (set by stack-mode.ps1): "tor" (default) or "direct"."""
+    env = Path(__file__).resolve().parents[2] / ".env"
+    try:
+        for line in env.read_text(encoding="utf-8").splitlines():
+            if line.startswith("STACK_MODE="):
+                return line.split("=", 1)[1].strip().lower() or "tor"
+    except OSError:
+        pass
+    return "tor"
 
 
 @dataclass
@@ -11,9 +24,10 @@ class Config:
     searxng_url: str = os.getenv("RA_SEARXNG_URL", "http://127.0.0.1:8888")
     docling_url: str = os.getenv("RA_DOCLING_URL", "http://127.0.0.1:5001")
 
-    # Privacy: page fetches go through Tor (socks5h = DNS lookups inside Tor too). If Tor isn't
-    # working the run stops instead of falling back to a direct connection. --direct turns it off.
-    use_tor: bool = os.getenv("RA_TOR", "1") != "0"
+    # Privacy follows the stack's mode (stack-mode.ps1). Tor mode: page fetches go through Tor
+    # (socks5h = DNS lookups inside Tor too), and if Tor isn't working the run stops; there is no
+    # per-run way around it. Direct mode: normal connection.
+    use_tor: bool = stack_mode() != "direct"
     tor_proxy: str = os.getenv("RA_TOR_PROXY", "socks5h://127.0.0.1:9050")
     save_run: bool = True                 # --no-save: print the report, write nothing to disk
 

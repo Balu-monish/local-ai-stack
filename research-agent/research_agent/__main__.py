@@ -26,8 +26,6 @@ def main():
     p.add_argument("--max-sources", type=int, help="pages read in round 1 (default 12)")
     p.add_argument("--rounds", type=int, help="max rounds; 1 = single pass without gap rounds (default 3)")
     p.add_argument("--max-total-sources", type=int, help="pages read across all rounds (default 30)")
-    p.add_argument("--direct", action="store_true",
-                   help="fetch pages over your normal connection instead of Tor (searches still use Tor)")
     p.add_argument("--no-save", action="store_true", help="print the report only; write nothing to disk")
     p.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "runs"))
     a = p.parse_args()
@@ -43,8 +41,6 @@ def main():
         cfg.max_rounds = a.rounds
     if a.max_total_sources:
         cfg.max_total_sources = a.max_total_sources
-    if a.direct:
-        cfg.use_tor = False
     if a.no_save:
         cfg.save_run = False
 
@@ -69,11 +65,12 @@ def main():
         try:
             exit_ip = agent.web.check_tor()
         except TorUnavailable as e:
-            log(f"STOPPED: {e}.\nIs the stack running (docker compose up -d)? Use --direct to fetch without Tor.")
+            log(f"STOPPED: {e}.\nThe stack is in Tor mode, so nothing is fetched without Tor. Start the stack "
+                "(docker compose up -d) and wait for Tor, or switch modes with stack-mode.ps1 direct.")
             return 2
-        log(f"Page fetches go through Tor (exit {exit_ip})")
+        log(f"TOR MODE: page fetches go through Tor only (exit {exit_ip})")
     else:
-        log("Page fetches use your normal connection (--direct)")
+        log("DIRECT MODE: page fetches use your normal connection (switch with stack-mode.ps1 tor)")
 
     run = agent.run(a.question)
     report = run.report + "\n\n" + agent.references(run)

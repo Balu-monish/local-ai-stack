@@ -1,0 +1,42 @@
+# SearXNG settings for DIRECT MODE (no Tor). Tor mode uses config/searxng/settings.yml.
+# The secret key comes from SEARXNG_SECRET in .env.
+use_default_settings: true
+
+server:
+  limiter: false
+  image_proxy: false
+
+search:
+  safe_search: 0
+  formats:
+    - html
+    - json
+
+outgoing:
+  request_timeout: 6.0
+  max_request_timeout: 15.0
+
+# Same engines as Tor mode, plus Google (it answers normal connections).
+engines:
+  - name: google
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: mojeek
+    disabled: false
+  - name: startpage
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: wikipedia
+    disabled: false
+  - name: arxiv
+    disabled: false
+  - name: openalex
+    disabled: false
+  - name: semantic scholar
+    disabled: false
+  - name: crossref
+    disabled: false
+  - name: pubmed
+    disabled: false

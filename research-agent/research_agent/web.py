@@ -30,7 +30,7 @@ class Web:
         self.cfg = cfg
         # Local services (SearXNG, Docling): never through a proxy
         self.local = httpx.Client(timeout=cfg.fetch_timeout, trust_env=False)
-        # Web pages: through Tor unless --direct
+        # Web pages: through Tor in Tor mode (stack-mode.ps1)
         self.client = httpx.Client(
             timeout=cfg.fetch_timeout * (2 if cfg.use_tor else 1),   # Tor is slower
             follow_redirects=True,

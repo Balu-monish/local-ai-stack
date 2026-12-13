@@ -138,12 +138,30 @@ Measured on the reference laptop (RTX 4060 Laptop 8 GB, Ryzen 7 7435HS, 24 GB RA
 | Research run, 3 rounds | ~33 min: 28 sources read, 23 cited, ~580 verified notes |
 
 ## Privacy
+
+### Tor mode and direct mode
+| | **Tor mode** (default) | **Direct mode** |
+|---|---|---|
+| Web search (SearXNG) | through Tor only; refuses to start without it | your normal connection; more engines answer (Google, DuckDuckGo, Brave) |
+| Open WebUI page fetches | through Tor only | normal connection |
+| Research agent | through Tor only; stops if Tor isn't working | normal connection |
+| Docling, Kokoro, Ollama | never online | never online |
+
+Switch with a double-click on **`tor-on.bat`** / **`tor-off.bat`**, or:
+```powershell
+.\stack-mode.ps1 tor       # switches, then runs the privacy check; says so loudly if anything could leak
+.\stack-mode.ps1 direct
+.\stack-mode.ps1           # show the current mode
+```
+In Tor mode there is no per-run or per-setting way around Tor: the containers have no other route to the internet. Switching restarts Open WebUI and SearXNG (about 30 s); chats and settings are kept. The mode covers the stack only: your browser and other apps keep using your normal connection.
+
+### What's protected
 - Every model runs locally; prompts and documents never leave the machine.
 - All services bind to `127.0.0.1`, so nothing is reachable from your network.
 - Open WebUI runs in offline mode, with telemetry, update checks, community sharing and the OpenAI connection turned off.
-- **What leaves the machine:** web search queries and page fetches, and only through **Tor**: search engines and websites see a Tor exit address, not yours, and your internet provider sees only Tor traffic.
+- **What leaves the machine (Tor mode):** web search queries and page fetches, and only through **Tor**: search engines and websites see a Tor exit address, not yours, and your internet provider sees only Tor traffic.
 - **Enforced, not just configured:** the containers are on an internal network with no route out. Only the `tor` container can reach the internet, so a wrong setting or an update that adds an outbound call can't leak around it.
-- **The research agent** fetches pages through Tor too, checks that it really does before each run, and stops if Tor isn't working (`--direct` opts out).
+- **The research agent** fetches pages through Tor too, checks that it really does before each run, and stops if Tor isn't working.
 - **Ollama** runs with cloud features off (`OLLAMA_NO_CLOUD=1`) and automatic updates off.
 - **Trade-offs:** some search engines (Google, DuckDuckGo, Brave) and many publishers block Tor, so results lean on Tor-friendly engines (Startpage, Mojeek, Wikipedia) and open scholarly sources (arXiv, PubMed, Crossref, Semantic Scholar, OpenAlex). Fetches are slower.
 - **Tor doesn't hide what you search for.** Leave names and other identifying details out of queries.
@@ -168,7 +186,7 @@ If you use the rebranded image, rebuild it after pulling: `docker build -t local
 | An uploaded PDF takes long or shows no text | Docling runs on the CPU, so large or scanned PDFs take a while; check `docker logs docling`. |
 | Web search returns little | Many engines block or rate-limit Tor exits for a few minutes; retry later, or enable more engines in `config/searxng/settings.yml`. |
 | SearXNG won't start | It refuses to run unless its traffic goes through Tor. Check `docker logs tor`; Tor needs a minute to connect at start. |
-| Research agent says "STOPPED: can't reach the internet through Tor" | Start the stack (`docker compose up -d`) and wait for `tor` to be healthy (`docker ps`). Or run with `--direct`. |
+| Research agent says "STOPPED: can't reach the internet through Tor" | Start the stack (`docker compose up -d`) and wait for `tor` to be healthy (`docker ps`), or switch to direct mode. |
 | No Save & erase button under replies | Run `.\scripts\install-functions.ps1` (needs your account to exist), then reload the page. |
 | Save & erase says the folder isn't allowed | Only folders inside the archive folder (`CHAT_ARCHIVE_DIR` in `.env`) are shared with Open WebUI. To use another location, change `CHAT_ARCHIVE_DIR`, run `docker compose up -d`, then `.\scripts\install-functions.ps1`. |
 | Changes to `docker-compose.yml` have no effect | See the first-start note under [Configuration](#configuration). |
@@ -185,9 +203,12 @@ Ollama and its models are left in place: uninstall Ollama from Settings > Apps, 
 install.bat                 one-click installer (runs install.ps1)
 install.ps1                 installer: checks, Ollama, containers, models, research agent, health check
 uninstall.ps1               removes the containers (and optionally the data)
+stack-mode.ps1              switch Tor mode / direct mode (tor-on.bat, tor-off.bat)
+docker-compose.direct.yml   direct-mode overlay (applied by stack-mode.ps1)
 docker-compose.yml          Open WebUI, SearXNG, Docling, Kokoro, with Open WebUI settings
 .env.example                template for .env (secrets are generated at install)
-config/searxng/             SearXNG settings (engines, searches through Tor)
+config/searxng/             SearXNG settings for Tor mode (engines, searches through Tor)
+config/searxng-direct/      SearXNG settings for direct mode
 tor/                        Tor client image (the only route to the internet)
 gateway/                    nginx forwards between the locked-down network and the host
 scripts/fetch-models.py     one-off reranker and whisper download

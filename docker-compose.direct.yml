@@ -1,0 +1,28 @@
+# DIRECT MODE overlay: web traffic uses your normal connection instead of Tor.
+# Applied on top of docker-compose.yml only when stack-mode.ps1 sets direct mode (COMPOSE_FILE in .env).
+# Don't use it directly.
+#
+#   - Tor is stopped.
+#   - SearXNG and Open WebUI get a route to the internet (the "egress" network) and no proxy.
+#   - Docling and Kokoro stay without internet: they never need it.
+
+services:
+  tor:
+    deploy:
+      replicas: 0
+
+  searxng:
+    depends_on: !reset {}
+    networks: [private, egress]
+    volumes:
+      - ./config/searxng-direct:/etc/searxng:ro     # same engines, no Tor proxy
+      - searxng-cache:/var/cache/searxng
+
+  open-webui:
+    networks: [private, egress]
+    environment:
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      ENABLE_LOCAL_WEB_FETCH: "false"   # names resolve normally again, so the standard address check applies

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Installs the local AI stack: Ollama + models, Open WebUI, SearXNG, Docling, Kokoro and the research agent.
 
@@ -266,7 +266,10 @@ $checks = [ordered]@{
     'Kokoro'     = 'http://127.0.0.1:8880/v1/audio/voices'
 }
 $failed = 0
-if ((docker inspect tor --format '{{.State.Health.Status}}') -eq 'healthy') { Write-Ok 'Tor (web traffic leaves through Tor)' } else { Write-Host '  FAIL  Tor (docker logs tor)' -ForegroundColor Red; $failed++ }
+$stackMode = (Get-Content $envFile | Where-Object { $_ -match '^STACK_MODE=' }) -replace '^STACK_MODE=', ''
+if ($stackMode -eq 'direct') { Write-Note 'Direct mode: Tor is off (switch with .\stack-mode.ps1 tor)' }
+elseif ((docker inspect tor --format '{{.State.Health.Status}}') -eq 'healthy') { Write-Ok 'Tor mode: web traffic leaves through Tor only' }
+else { Write-Host '  FAIL  Tor (docker logs tor)' -ForegroundColor Red; $failed++ }
 foreach ($k in $checks.Keys) {
     if (Wait-Url $checks[$k] 60) { Write-Ok $k } else { Write-Host "  FAIL  $k ($($checks[$k]))" -ForegroundColor Red; $failed++ }
 }
