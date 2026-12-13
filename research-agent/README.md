@@ -1,6 +1,6 @@
 # Research agent
 
-Local research reports with citations, built on the local AI stack (see `../local-ai-stack-plan.md`, phase 5).
+Local research reports with citations, built on the local AI stack (see the main [README](../README.md)).
 
 ```
 plan queries (qwen3.5:9b)

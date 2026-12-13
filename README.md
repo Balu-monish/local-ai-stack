@@ -167,7 +167,14 @@ In Tor mode there is no per-run or per-setting way around Tor: the containers ha
 - **Ollama** runs with cloud features off (`OLLAMA_NO_CLOUD=1`) and automatic updates off.
 - **Trade-offs:** some search engines (Google, DuckDuckGo, Brave) and many publishers block Tor, so results lean on Tor-friendly engines (Startpage, Mojeek, Wikipedia) and open scholarly sources (arXiv, PubMed, Crossref, Semantic Scholar, OpenAlex). Fetches are slower.
 - **Tor doesn't hide what you search for.** Leave names and other identifying details out of queries.
-- See the privacy section of [`local-ai-stack-plan.md`](local-ai-stack-plan.md) for the Windows and data-at-rest checklist.
+- **Outside the stack** (Windows settings worth changing):
+  - Privacy & security > Diagnostics & feedback: optional diagnostic data and tailored experiences off
+  - Privacy & security > General: advertising ID and the other options off
+  - Bluetooth & devices > Mobile devices (Phone Link, cross-device): off
+  - Windows Security > Virus & threat protection: automatic sample submission off
+  - Docker Desktop > Settings > General: "Send usage statistics" off
+  - Encrypt the drive the stack lives on (Device encryption, or VeraCrypt)
+  - Keep `D:\AI` and saved chats out of OneDrive
 
 ## Updating
 ```powershell
@@ -220,16 +227,12 @@ scripts/install-functions.ps1  adds or updates the Open WebUI add-ons
 open-webui-functions/       Open WebUI add-ons (Save & erase, Tor only)
 open-webui-custom/          optional de-branded Open WebUI image (Dockerfile + rebrand.py)
 research-agent/             the research agent (Python)
-local-ai-stack-plan.md      design notes, build phases and roadmap
-HANDOFF.md                  current state, history, errors and fixes, what's next
 ```
 
 ## Roadmap
 - **Your documents + the web** in one research run, plus open-access scholarly sources.
 - **Run research from Open WebUI** as a tool.
 - **Report quality:** source quality scoring, finding where sources disagree, section-by-section reports, and automatic citation checking.
-
-Details are in [`local-ai-stack-plan.md`](local-ai-stack-plan.md).
 
 ## Credits and licences
 This project ties together, and does not include, these components, each under its own licence:
