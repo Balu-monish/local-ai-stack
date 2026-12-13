@@ -11,6 +11,12 @@ class Config:
     searxng_url: str = os.getenv("RA_SEARXNG_URL", "http://127.0.0.1:8888")
     docling_url: str = os.getenv("RA_DOCLING_URL", "http://127.0.0.1:5001")
 
+    # Privacy: page fetches go through Tor (socks5h = DNS lookups inside Tor too). If Tor isn't
+    # working the run stops instead of falling back to a direct connection. --direct turns it off.
+    use_tor: bool = os.getenv("RA_TOR", "1") != "0"
+    tor_proxy: str = os.getenv("RA_TOR_PROXY", "socks5h://127.0.0.1:9050")
+    save_run: bool = True                 # --no-save: print the report, write nothing to disk
+
     # Models: the small one plans and takes notes, the big one writes the report
     notes_model: str = "qwen3.5:9b"
     report_model: str = "gpt-oss:20b"
@@ -19,6 +25,7 @@ class Config:
     num_ctx: int = 16384
 
     # Search
+    search_categories: str = "general,science"   # science adds arXiv, PubMed, Crossref, Semantic Scholar...
     queries_per_round: int = 4
     results_per_query: int = 6
     max_sources: int = 12                 # pages read in round 1

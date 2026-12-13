@@ -1,6 +1,6 @@
 # Local AI Stack
 
-**A private AI workstation for one Windows PC.** Chat with local models, ask questions about your own documents, search the web, talk to it by voice, and run a research agent that reads dozens of sources and writes a cited report. No cloud AI service is involved, and every service listens on `127.0.0.1` only.
+**A private AI workstation for one Windows PC.** Chat with local models, ask questions about your own documents, search the web, talk to it by voice, and run a research agent that reads dozens of sources and writes a cited report. No cloud AI service is involved, every service listens on `127.0.0.1` only, and all web traffic leaves through Tor.
 
 One installer sets up all of it: `install.bat`.
 
@@ -27,10 +27,11 @@ One installer sets up all of it: `install.bat`.
 ## Features
 - **Chat** with `qwen3.5:9b` on your GPU, with an optional uncensored secondary model.
 - **Your documents:** upload PDFs and Office files. They are parsed by Docling, embedded with `nomic-embed-text`, and searched with hybrid (keyword + semantic) search and a local reranker.
-- **Web search** through a private SearXNG instance; answers cite the pages they used.
+- **Web search** through a private SearXNG instance, routed through Tor; answers cite the pages they used.
 - **Voice:** speech to text with faster-whisper, text to speech with Kokoro, both local.
 - **Research agent:** plans searches, reads pages and PDFs, takes notes with verbatim quotes (and drops any quote it can't find in the source), looks for gaps, searches again, then writes a cited report with `gpt-oss:20b`. Every model call fits in a 16K context.
 - **Private by default:** offline mode, no telemetry, no update checks, no cloud connections, nothing reachable from the network.
+- **Locked-down network:** the containers have no route to the internet at all; the only way out is Tor, so even a misconfigured or updated container can't connect out directly.
 - **Tuned for an 8 GB GPU:** flash attention, 8-bit KV cache, no extra model calls after each reply.
 
 ## How it fits together
@@ -45,11 +46,17 @@ One installer sets up all of it: `install.bat`.
    └─ bge-reranker-base (reranking)                                │
            │            │            │            │                │
            ▼            ▼            ▼            ▼                ▼
-        Ollama       SearXNG      Docling       Kokoro      (uses Ollama, SearXNG, Docling)
+        Ollama       SearXNG      Docling       Kokoro      (uses Ollama, SearXNG, Docling, Tor)
      (native, GPU)  (web search)  (PDF → text)  (speech)
-     qwen3.5:9b · nomic-embed-text · gpt-oss:20b
+                        │
+                        ▼
+                       Tor ──────────────▶ internet (search engines, web pages)
 ```
 Ollama runs natively on Windows for direct GPU access; everything else runs in Docker.
+
+**Network:** the containers sit on an internal Docker network with no route to the internet or the host. Two small containers bridge it:
+- **gateway** (nginx, fixed TCP forwards only): publishes the service ports on `127.0.0.1` and forwards the containers' calls to Ollama on the host.
+- **tor**: the only way out. SearXNG searches and Open WebUI page fetches go through it; the research agent uses it on `127.0.0.1:9050`.
 
 ## Requirements
 | | Minimum | Tested on |
@@ -130,13 +137,21 @@ Measured on the reference laptop (RTX 4060 Laptop 8 GB, Ryzen 7 7435HS, 24 GB RA
 - Every model runs locally; prompts and documents never leave the machine.
 - All services bind to `127.0.0.1`, so nothing is reachable from your network.
 - Open WebUI runs in offline mode, with telemetry, update checks, community sharing and the OpenAI connection turned off.
-- **What does leave the machine:** web search queries (via SearXNG to search engines) and page fetches. These reveal your IP address to the sites involved. Routing them through Tor or a VPN is on the [roadmap](#roadmap).
+- **What leaves the machine:** web search queries and page fetches, and only through **Tor**: search engines and websites see a Tor exit address, not yours, and your internet provider sees only Tor traffic.
+- **Enforced, not just configured:** the containers are on an internal network with no route out. Only the `tor` container can reach the internet, so a wrong setting or an update that adds an outbound call can't leak around it.
+- **The research agent** fetches pages through Tor too, checks that it really does before each run, and stops if Tor isn't working (`--direct` opts out).
+- **Ollama** runs with cloud features off (`OLLAMA_NO_CLOUD=1`) and automatic updates off.
+- **Trade-offs:** some search engines (Google, DuckDuckGo, Brave) and many publishers block Tor, so results lean on Tor-friendly engines (Startpage, Mojeek, Wikipedia) and open scholarly sources (arXiv, PubMed, Crossref, Semantic Scholar, OpenAlex). Fetches are slower.
+- **Tor doesn't hide what you search for.** Leave names and other identifying details out of queries.
+- See the privacy section of [`local-ai-stack-plan.md`](local-ai-stack-plan.md) for the Windows and data-at-rest checklist.
 
 ## Updating
 ```powershell
 docker compose pull
-docker compose up -d
+docker compose up -d --build
+.\scripts\check-privacy.ps1      # confirm the only way out is still Tor
 ```
+SearXNG, Docling and Kokoro are pinned to exact image versions (by digest in `docker-compose.yml`), so they only change when you change the digest. Run `scripts\check-privacy.ps1` after any update.
 If you use the rebranded image, rebuild it after pulling: `docker build -t local-ai-webui .\open-webui-custom`. The build fails loudly if an Open WebUI update breaks the rebrand. Update Ollama models with `ollama pull <model>`.
 
 ## Troubleshooting
@@ -147,7 +162,9 @@ If you use the rebranded image, rebuild it after pulling: `docker build -t local
 | Replies are slow | Close GPU-heavy apps (games, browsers with hardware acceleration). Leave thinking off unless needed. |
 | Containers restart or get killed | Raise the WSL memory cap: `.\install.ps1 -WslMemoryGB 8`, then `wsl --shutdown` and restart Docker Desktop. |
 | An uploaded PDF takes long or shows no text | Docling runs on the CPU, so large or scanned PDFs take a while; check `docker logs docling`. |
-| Web search returns little | Search engines rate-limit automated queries; enable more engines in `config/searxng/settings.yml`. |
+| Web search returns little | Many engines block or rate-limit Tor exits for a few minutes; retry later, or enable more engines in `config/searxng/settings.yml`. |
+| SearXNG won't start | It refuses to run unless its traffic goes through Tor. Check `docker logs tor`; Tor needs a minute to connect at start. |
+| Research agent says "STOPPED: can't reach the internet through Tor" | Start the stack (`docker compose up -d`) and wait for `tor` to be healthy (`docker ps`). Or run with `--direct`. |
 | Changes to `docker-compose.yml` have no effect | See the first-start note under [Configuration](#configuration). |
 
 ## Uninstall
@@ -164,15 +181,17 @@ install.ps1                 installer: checks, Ollama, containers, models, resea
 uninstall.ps1               removes the containers (and optionally the data)
 docker-compose.yml          Open WebUI, SearXNG, Docling, Kokoro, with Open WebUI settings
 .env.example                template for .env (secrets are generated at install)
-config/searxng/             SearXNG settings
+config/searxng/             SearXNG settings (engines, searches through Tor)
+tor/                        Tor client image (the only route to the internet)
+gateway/                    nginx forwards between the locked-down network and the host
 scripts/fetch-models.py     one-off reranker and whisper download
+scripts/check-privacy.ps1   checks that no container can reach the internet except through Tor
 open-webui-custom/          optional de-branded Open WebUI image (Dockerfile + rebrand.py)
 research-agent/             the research agent (Python)
 local-ai-stack-plan.md      design notes, build phases and roadmap
 ```
 
 ## Roadmap
-- **Privacy hardening:** web traffic through Tor (or a VPN), a locked-down container network whose only way out is Tor, and data-at-rest guidance.
 - **Your documents + the web** in one research run, plus open-access scholarly sources.
 - **Run research from Open WebUI** as a tool.
 - **Report quality:** source quality scoring, finding where sources disagree, section-by-section reports, and automatic citation checking.

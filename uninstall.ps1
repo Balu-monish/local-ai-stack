@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Stops and removes the stack's containers. Data and models are kept unless asked otherwise.
 
@@ -22,5 +22,5 @@ if ($RemoveData) {
     docker compose --project-directory $Root down
 }
 
-docker image rm local-ai-webui 2>$null | Out-Null
+docker image rm local-ai-webui local-ai-tor 2>$null | Out-Null
 Write-Host 'Containers removed.' $(if (-not $RemoveData) { 'Data volumes kept (re-run install.ps1 to bring everything back).' })

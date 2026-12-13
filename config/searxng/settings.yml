@@ -11,3 +11,38 @@ search:
   formats:
     - html
     - json                # required: Open WebUI and the research agent ask SearXNG for JSON results
+
+# Every search goes out through Tor. using_tor_proxy makes SearXNG verify this at start-up and
+# refuse to run if traffic would not go through Tor.
+outgoing:
+  request_timeout: 8.0
+  max_request_timeout: 20.0
+  extra_proxy_timeout: 10
+  using_tor_proxy: true
+  proxies:
+    all://:
+      - socks5h://tor:9050    # socks5h: DNS lookups happen inside Tor too
+
+# Engines that cope with Tor exit addresses. Google often answers Tor with CAPTCHAs, so it stays off.
+# The science engines are used when a search asks for the "science" category (the research agent does).
+engines:
+  - name: brave
+    disabled: false
+  - name: mojeek
+    disabled: false
+  - name: startpage
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: wikipedia
+    disabled: false
+  - name: arxiv
+    disabled: false
+  - name: openalex
+    disabled: false
+  - name: semantic scholar
+    disabled: false
+  - name: crossref
+    disabled: false
+  - name: pubmed
+    disabled: false

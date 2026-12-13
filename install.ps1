@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Installs the local AI stack: Ollama + models, Open WebUI, SearXNG, Docling, Kokoro and the research agent.
 
@@ -115,6 +115,7 @@ Set-UserEnv 'OLLAMA_KV_CACHE_TYPE' 'q8_0'
 Set-UserEnv 'OLLAMA_MAX_LOADED_MODELS' '2'        # chat model + embedding model
 Set-UserEnv 'OLLAMA_CONTEXT_LENGTH' '16384'
 Set-UserEnv 'OLLAMA_KEEP_ALIVE' '30m'
+Set-UserEnv 'OLLAMA_NO_CLOUD' '1'               # no cloud models or account features
 Set-UserEnv 'HF_HOME' (Join-Path $InstallDir 'hf-cache')
 New-Item -ItemType Directory -Force -Path $ModelsDir | Out-Null
 
@@ -134,11 +135,12 @@ if (Test-Path $OllamaExe) {
 $appDb = Join-Path $env:LOCALAPPDATA 'Ollama\db.sqlite'
 if ($python -and (Test-Path $appDb)) {
     $current = & $python[0] $python[1] -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select models from settings').fetchone()[0])" $appDb
-    if ($current -ne $ModelsDir) {
-        Write-Note "The Ollama app's own model folder is '$current'."
+    $autoUpdate = & $python[0] $python[1] -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select auto_update_enabled from settings').fetchone()[0])" $appDb
+    if ($current -ne $ModelsDir -or $autoUpdate -ne '0') {
+        Write-Note "The Ollama app needs two settings changed: its own model folder (now '$current') and automatic updates (off: no hourly update checks)."
         Read-Host '  Quit Ollama now (tray icon > Quit Ollama), then press Enter' | Out-Null
-        & $python[0] $python[1] -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('update settings set models=?', (sys.argv[2],)); c.commit()" $appDb $ModelsDir
-        Write-Ok "Ollama app model folder set to $ModelsDir"
+        & $python[0] $python[1] -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('update settings set models=?, auto_update_enabled=0', (sys.argv[2],)); c.commit()" $appDb $ModelsDir
+        Write-Ok "Ollama app: model folder $ModelsDir, automatic updates off"
     }
 }
 
@@ -202,8 +204,9 @@ foreach ($name in 'open-webui', 'searxng', 'docling', 'kokoro') {
     }
 }
 
-docker compose --project-directory $Root up -d
-if ($LASTEXITCODE -ne 0) { Stop-Install 'docker compose failed; see the messages above.' }
+# Brings up Tor first (everything waits for it), then the services on the locked-down network.
+docker compose --project-directory $Root up -d --build
+if ($LASTEXITCODE -ne 0) { Stop-Install 'docker compose failed. If Tor did not become healthy, check: docker logs tor' }
 
 Write-Host '  waiting for Open WebUI (the first start can take a few minutes)...'
 if (-not (Wait-Url 'http://127.0.0.1:3000/health' 600)) { Stop-Install 'Open WebUI did not come up. Check: docker logs open-webui' }
@@ -255,6 +258,7 @@ $checks = [ordered]@{
     'Kokoro'     = 'http://127.0.0.1:8880/v1/audio/voices'
 }
 $failed = 0
+if ((docker inspect tor --format '{{.State.Health.Status}}') -eq 'healthy') { Write-Ok 'Tor (web traffic leaves through Tor)' } else { Write-Host '  FAIL  Tor (docker logs tor)' -ForegroundColor Red; $failed++ }
 foreach ($k in $checks.Keys) {
     if (Wait-Url $checks[$k] 60) { Write-Ok $k } else { Write-Host "  FAIL  $k ($($checks[$k]))" -ForegroundColor Red; $failed++ }
 }

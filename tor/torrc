@@ -1,0 +1,15 @@
+DataDirectory /var/lib/tor
+Log notice stdout
+
+# Listen on the container's networks; only Docker-internal addresses may use it.
+SocksPort 0.0.0.0:9050
+HTTPTunnelPort 0.0.0.0:8118
+SocksPolicy accept 172.16.0.0/12
+SocksPolicy accept 10.0.0.0/8
+SocksPolicy accept 192.168.0.0/16
+SocksPolicy accept 127.0.0.0/8
+SocksPolicy reject *
+
+# Plain client, never a relay or exit
+ClientOnly 1
+ExitRelay 0

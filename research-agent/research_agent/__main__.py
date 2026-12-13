@@ -7,7 +7,7 @@ import sys
 import time
 import warnings
 
-# trafilatura pulls in urllib3, which warns about optional SOCKS support we don't use
+# trafilatura pulls in urllib3, which warns about optional SOCKS support it doesn't need
 warnings.filterwarnings("ignore", message=".*SOCKS support.*")
 from dataclasses import asdict
 from datetime import datetime
@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .agent import ResearchAgent
 from .config import Config
+from .web import TorUnavailable
 
 
 def main():
@@ -25,6 +26,9 @@ def main():
     p.add_argument("--max-sources", type=int, help="pages read in round 1 (default 12)")
     p.add_argument("--rounds", type=int, help="max rounds; 1 = single pass without gap rounds (default 3)")
     p.add_argument("--max-total-sources", type=int, help="pages read across all rounds (default 30)")
+    p.add_argument("--direct", action="store_true",
+                   help="fetch pages over your normal connection instead of Tor (searches still use Tor)")
+    p.add_argument("--no-save", action="store_true", help="print the report only; write nothing to disk")
     p.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "runs"))
     a = p.parse_args()
 
@@ -39,34 +43,53 @@ def main():
         cfg.max_rounds = a.rounds
     if a.max_total_sources:
         cfg.max_total_sources = a.max_total_sources
+    if a.direct:
+        cfg.use_tor = False
+    if a.no_save:
+        cfg.save_run = False
 
-    slug = re.sub(r"[^a-z0-9]+", "-", a.question.lower()).strip("-")[:50]
-    run_dir = Path(a.out) / f"{datetime.now():%Y%m%d-%H%M%S}-{slug}"
-    run_dir.mkdir(parents=True)
-
-    log_file = open(run_dir / "log.txt", "w", encoding="utf-8")
+    run_dir = None
+    log_file = None
+    if cfg.save_run:
+        slug = re.sub(r"[^a-z0-9]+", "-", a.question.lower()).strip("-")[:50]
+        run_dir = Path(a.out) / f"{datetime.now():%Y%m%d-%H%M%S}-{slug}"
+        run_dir.mkdir(parents=True)
+        log_file = open(run_dir / "log.txt", "w", encoding="utf-8")
 
     def log(msg: str):
         print(msg, flush=True)
-        log_file.write(msg + "\n")
-        log_file.flush()
+        if log_file:
+            log_file.write(msg + "\n")
+            log_file.flush()
 
     t0 = time.time()
     agent = ResearchAgent(cfg, log=log)
-    run = agent.run(a.question)
 
+    if cfg.use_tor:
+        try:
+            exit_ip = agent.web.check_tor()
+        except TorUnavailable as e:
+            log(f"STOPPED: {e}.\nIs the stack running (docker compose up -d)? Use --direct to fetch without Tor.")
+            return 2
+        log(f"Page fetches go through Tor (exit {exit_ip})")
+    else:
+        log("Page fetches use your normal connection (--direct)")
+
+    run = agent.run(a.question)
     report = run.report + "\n\n" + agent.references(run)
-    (run_dir / "report.md").write_text(report, encoding="utf-8")
-    (run_dir / "sources.json").write_text(json.dumps([asdict(s) for s in run.sources], indent=2), encoding="utf-8")
-    (run_dir / "notes.json").write_text(json.dumps(
-        {"kept": [asdict(n) for n in run.notes], "dropped": [asdict(n) for n in run.dropped_notes]},
-        indent=2), encoding="utf-8")
-    (run_dir / "usage.json").write_text(json.dumps(agent.llm.usage, indent=2), encoding="utf-8")
-    (run_dir / "rounds.json").write_text(json.dumps(
-        {"stop_reason": run.stop_reason, "rounds": [asdict(r) for r in run.rounds]}, indent=2), encoding="utf-8")
 
     usage = agent.llm.usage
     biggest = max((u["total_tokens"] for u in usage), default=0)
+    if run_dir:
+        (run_dir / "report.md").write_text(report, encoding="utf-8")
+        (run_dir / "sources.json").write_text(json.dumps([asdict(s) for s in run.sources], indent=2), encoding="utf-8")
+        (run_dir / "notes.json").write_text(json.dumps(
+            {"kept": [asdict(n) for n in run.notes], "dropped": [asdict(n) for n in run.dropped_notes]},
+            indent=2), encoding="utf-8")
+        (run_dir / "usage.json").write_text(json.dumps(usage, indent=2), encoding="utf-8")
+        (run_dir / "rounds.json").write_text(json.dumps(
+            {"stop_reason": run.stop_reason, "rounds": [asdict(r) for r in run.rounds]}, indent=2), encoding="utf-8")
+
     log("")
     log(f"Done in {(time.time() - t0) / 60:.1f} min")
     for r in run.rounds:
@@ -79,8 +102,13 @@ def main():
         + ("" if all(u["within_context"] for u in usage) else "  (SOME CALLS EXCEEDED THE LIMIT)"))
     for problem in run.citation_problems:
         log(f"  citation problem: {problem}")
-    log(f"  report: {run_dir / 'report.md'}")
-    log_file.close()
+
+    if run_dir:
+        log(f"  report: {run_dir / 'report.md'}")
+        log_file.close()
+    else:
+        print("\n" + "=" * 70 + "\n")
+        print(report)
     return 0
 
 

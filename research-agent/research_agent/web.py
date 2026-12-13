@@ -7,7 +7,16 @@ import trafilatura
 
 from .config import Config
 
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) research-agent/0.1"
+# The same headers Tor Browser sends, so fetches don't stand out (no tool name, no OS details)
+FETCH_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.5",
+}
+
+
+class TorUnavailable(RuntimeError):
+    pass
 
 
 def normalise_url(url: str) -> str:
@@ -19,11 +28,31 @@ def normalise_url(url: str) -> str:
 class Web:
     def __init__(self, cfg: Config):
         self.cfg = cfg
-        self.client = httpx.Client(timeout=cfg.fetch_timeout, follow_redirects=True,
-                                   headers={"User-Agent": USER_AGENT})
+        # Local services (SearXNG, Docling): never through a proxy
+        self.local = httpx.Client(timeout=cfg.fetch_timeout, trust_env=False)
+        # Web pages: through Tor unless --direct
+        self.client = httpx.Client(
+            timeout=cfg.fetch_timeout * (2 if cfg.use_tor else 1),   # Tor is slower
+            follow_redirects=True,
+            headers=FETCH_HEADERS,
+            proxy=cfg.tor_proxy if cfg.use_tor else None,
+            trust_env=False,
+        )
+
+    def check_tor(self) -> str:
+        """Kill switch: confirm fetches really leave through Tor. Returns the exit IP; raises otherwise."""
+        try:
+            r = self.client.get("https://check.torproject.org/api/ip", timeout=60)
+            data = r.json()
+        except Exception as e:
+            raise TorUnavailable(f"can't reach the internet through Tor at {self.cfg.tor_proxy}: {e}") from e
+        if not data.get("IsTor"):
+            raise TorUnavailable("traffic is NOT going through Tor")
+        return data.get("IP", "?")
 
     def search(self, query: str) -> list[dict]:
-        r = self.client.get(f"{self.cfg.searxng_url}/search", params={"q": query, "format": "json"})
+        r = self.local.get(f"{self.cfg.searxng_url}/search",
+                           params={"q": query, "format": "json", "categories": self.cfg.search_categories})
         r.raise_for_status()
         out = []
         for item in r.json().get("results", [])[: self.cfg.results_per_query]:
@@ -51,9 +80,9 @@ class Web:
         name = urlsplit(url).path.rsplit("/", 1)[-1] or "document.pdf"
         if not name.lower().endswith(".pdf"):
             name += ".pdf"
-        r = httpx.post(f"{self.cfg.docling_url}/v1/convert/file",
-                       files={"files": (name, data, "application/pdf")},
-                       data={"to_formats": "md"}, timeout=300)
+        r = self.local.post(f"{self.cfg.docling_url}/v1/convert/file",
+                            files={"files": (name, data, "application/pdf")},
+                            data={"to_formats": "md"}, timeout=300)
         r.raise_for_status()
         doc = r.json().get("document") or {}
         return doc.get("md_content") or ""

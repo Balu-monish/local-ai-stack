@@ -1,6 +1,6 @@
-﻿# Research agent
+# Research agent
 
-Local research reports with citations, built on the local AI stack (see `D:\Projects\Local stack\local-ai-stack-plan.md`, phase 5).
+Local research reports with citations, built on the local AI stack (see `../local-ai-stack-plan.md`, phase 5).
 
 ```
 plan queries (qwen3.5:9b)
@@ -27,10 +27,21 @@ Options:
 | `--max-total-sources N` | 30 | Pages read across all rounds |
 | `--report-model` | gpt-oss:20b | `qwen3.5:9b` is faster but writes a weaker report |
 | `--notes-model` | qwen3.5:9b | Model that plans, takes notes and finds gaps |
+| `--direct` | off | Fetch pages over your normal connection instead of Tor (faster, fewer blocks, but sites see your IP). Searches still go through Tor |
+| `--no-save` | off | Print the report and write nothing to disk |
 
 Each gap round reads up to 8 more pages. A gap round that adds fewer than 8 notes ends the loop.
 
-Needs Ollama (127.0.0.1:11434), SearXNG (127.0.0.1:8888) and Docling (127.0.0.1:5001) running.
+Needs Ollama (127.0.0.1:11434), SearXNG (127.0.0.1:8888), Docling (127.0.0.1:5001) and Tor (127.0.0.1:9050) running.
+
+## Privacy
+
+- **Page fetches go through Tor** by default (`socks5h`, so DNS lookups go through Tor too), with the same headers Tor Browser sends.
+- **Kill switch:** before a run, the agent checks with check.torproject.org that its traffic really leaves through Tor. If not, it stops; it never falls back to a direct connection unless you pass `--direct`.
+- **Searches** go through SearXNG, which itself only reaches the internet through Tor.
+- Searches use the `general` and `science` categories, so arXiv, PubMed, Crossref, Semantic Scholar and OpenAlex are included.
+- Expect more blocked pages than without Tor (many publishers refuse Tor exits) and slower fetches.
+- `--no-save` leaves no trace on disk; otherwise runs are kept in `runs\` (never committed).
 
 ## Output
 
@@ -45,16 +56,16 @@ Each run writes a folder under `runs\`:
 | `rounds.json` | Each round's queries, the gaps they targeted, sources and notes added, and why the loop stopped |
 | `log.txt` | The progress log |
 
-## Guarantees so far (5a)
+## Guarantees
 
 - Every model call stays within 16K tokens: checked before each call, recorded after.
 - Notes must quote the page word for word; notes whose quote can't be found are dropped.
 - The report only sees notes, not pages, and cites by source number. The references list is built by code, so URLs can't be invented. Citations to sources with no notes are flagged.
 - Page text is treated as untrusted data in the prompts.
+- No page is fetched outside Tor unless you ask (`--direct`).
 
 ## Still to do
 
-- 5c: privacy: `--tor` option (fetches via `socks5h`), locked-down network, `--no-save`
-- 5d: search your own documents (Open WebUI knowledge) alongside the web, plus open-access scholarly sources; never send private document text as a web query
+- 5d: search your own documents (Open WebUI knowledge) alongside the web, plus open-access scholarly sources (e.g. arXiv full text instead of abstract pages); never send private document text as a web query
 - 5e: run it from Open WebUI
 - 5f: check every citation against its source

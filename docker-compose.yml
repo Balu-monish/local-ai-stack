@@ -1,5 +1,12 @@
 # Local AI stack: everything except Ollama, which runs natively on Windows for direct GPU access.
-# Every port is bound to 127.0.0.1, so nothing is reachable from the network.
+#
+# Network lockdown:
+#   - All services sit on "private", an internal network with no route to the internet or the host.
+#   - "gateway" (nginx, fixed TCP forwards only) and "tor" are also on "egress", a normal network.
+#   - The gateway publishes the service ports on 127.0.0.1 only, and forwards containers' calls to
+#     Ollama on the host. Containers reach it as "host.docker.internal".
+#   - The only way out to the internet is Tor. A misconfigured or updated container can't connect
+#     out directly, whatever its settings say.
 #
 # Open WebUI settings below are applied on FIRST start only. After that the values saved in
 # Open WebUI's database win (Admin Panel changes persist). To re-apply them to an existing
@@ -12,14 +19,26 @@ services:
     image: ${OPENWEBUI_IMAGE:-ghcr.io/open-webui/open-webui:main}
     container_name: open-webui
     restart: always
-    ports:
-      - "127.0.0.1:3000:8080"
+    networks: [private]
     volumes:
       - open-webui:/app/backend/data
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     environment:
       WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
+
+      # Outbound web traffic (web search page fetches, one-off model downloads) through Tor.
+      # Local services are reached directly via the gateway.
+      HTTP_PROXY: http://tor:8118
+      HTTPS_PROXY: http://tor:8118
+      http_proxy: http://tor:8118
+      https_proxy: http://tor:8118
+      NO_PROXY: host.docker.internal,localhost,127.0.0.1,gateway,tor,searxng,docling,kokoro
+      no_proxy: host.docker.internal,localhost,127.0.0.1,gateway,tor,searxng,docling,kokoro
+      # Containers can't look up internet names (only Tor can), so Open WebUI's pre-fetch address
+      # check must allow unresolvable names. Internal targets stay blocked: the service names below
+      # by this list, and raw private IPs because they go to Tor, which refuses private addresses.
+      # (No private ranges here: the check also applies to the proxy's own address.)
+      ENABLE_LOCAL_WEB_FETCH: "true"
+      WEB_FETCH_FILTER_LIST: "!host.docker.internal,!gateway,!tor,!searxng,!docling,!kokoro,!open-webui,!localhost,!127.0.0.0/8"
 
       # Models (Ollama on the host)
       OLLAMA_BASE_URL: http://host.docker.internal:11434
@@ -76,11 +95,13 @@ services:
       AUDIO_TTS_VOICE: af_heart
 
   searxng:
-    image: searxng/searxng:latest
+    # Pinned: update deliberately (see README), then re-check outbound traffic
+    image: searxng/searxng@sha256:2c7656ab9a5f6d50783c9345174d126c070de859ac784045b603b90db7effcd0
     container_name: searxng
     restart: always
-    ports:
-      - "127.0.0.1:8888:8080"
+    networks: [private]
+    depends_on:
+      tor: {condition: service_healthy}   # SearXNG checks at start that it is really using Tor
     volumes:
       - ./config/searxng:/etc/searxng:ro
       - searxng-cache:/var/cache/searxng
@@ -88,20 +109,52 @@ services:
       SEARXNG_SECRET: ${SEARXNG_SECRET}
 
   docling:
-    image: quay.io/docling-project/docling-serve-cpu:latest
+    image: quay.io/docling-project/docling-serve-cpu@sha256:a933b32a8a7560547e0f31c06083009fcb99839f793c0b7c96e25cdad38e5b27
     container_name: docling
     restart: always
-    ports:
-      - "127.0.0.1:5001:5001"
+    networks: [private]
 
   kokoro:
-    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    image: ghcr.io/remsky/kokoro-fastapi-cpu@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44
     container_name: kokoro
     restart: always
+    networks: [private]
+
+  tor:
+    build: ./tor
+    image: local-ai-tor
+    container_name: tor
+    restart: always
+    networks: [private, egress]
+    volumes:
+      - tor-data:/var/lib/tor            # keeps Tor's guard relays between restarts (better privacy)
+
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: gateway
+    restart: always
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # the real host, for forwarding to Ollama
+    networks:
+      egress: {}
+      private:
+        aliases: [host.docker.internal]       # what the other containers see as the host
     ports:
-      - "127.0.0.1:8880:8880"
+      - "127.0.0.1:3000:3000"    # Open WebUI
+      - "127.0.0.1:8888:8888"    # SearXNG
+      - "127.0.0.1:5001:5001"    # Docling
+      - "127.0.0.1:8880:8880"    # Kokoro
+      - "127.0.0.1:9050:9050"    # Tor SOCKS, for the research agent
+
+networks:
+  private:
+    internal: true          # no route to the internet or the host
+  egress: {}
 
 volumes:
   open-webui:
     name: open-webui        # fixed name so an existing install's data is reused
   searxng-cache:
+  tor-data:
