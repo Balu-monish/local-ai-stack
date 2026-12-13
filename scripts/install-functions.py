@@ -1,4 +1,4 @@
-﻿"""Register (or update) the stack's Open WebUI add-ons. Run inside the open-webui container:
+"""Register (or update) the stack's Open WebUI add-ons. Run inside the open-webui container:
 
     docker cp open-webui-functions open-webui:/tmp/functions
     docker exec -w /app/backend open-webui python3 /tmp/install-functions.py
@@ -16,7 +16,7 @@ from open_webui.models.functions import FunctionForm, FunctionMeta, Functions  #
 from open_webui.models.users import Users  # noqa: E402
 from open_webui.utils.plugin import extract_frontmatter  # noqa: E402
 
-ADDONS = {"save_and_erase": "action"}
+ADDONS = {"save_and_erase": "action", "tor_only": "filter"}
 
 
 async def main():
@@ -27,8 +27,11 @@ async def main():
     for fid, ftype in ADDONS.items():
         content = Path(f"/tmp/functions/{fid}.py").read_text(encoding="utf-8")
         fm = extract_frontmatter(content)
-        form = FunctionForm(id=fid, name=fm.get("title", fid), content=content,
-                            meta=FunctionMeta(description=fm.get("description", ""), manifest=fm))
+        meta = FunctionMeta(description=fm.get("description", ""), manifest=fm)
+        if ftype == "filter":
+            # Same flag Open WebUI's own Functions screen sets for switchable filters
+            meta.toggle = "\n    toggle = True" in content
+        form = FunctionForm(id=fid, name=fm.get("title", fid), content=content, meta=meta)
         if await Functions.get_function_by_id(fid):
             await Functions.update_function_by_id(fid, {"content": content, "name": form.name, "meta": form.meta.model_dump()})
             print(f"updated: {fid}")

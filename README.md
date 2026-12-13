@@ -153,6 +153,8 @@ Switch with a double-click on **`tor-on.bat`** / **`tor-off.bat`**, or:
 .\stack-mode.ps1 direct
 .\stack-mode.ps1           # show the current mode
 ```
+**"Tor only" toggle in the chat box:** open the integrations menu next to the message box (where Web Search is) and switch on **Tor only** (lock icon). While it's on, any message that could go online (web search, or a link in your message) is sent only after the stack is verified to be in Tor mode: settings point at Tor, Tor confirms the traffic, and Open WebUI has no direct route out. The status line shows `Tor only: verified … via Tor (exit …)`. If the stack is in direct mode or Tor is down, the message is **blocked** and nothing is sent. Local-only messages are unaffected. The toggle doesn't switch modes itself (that would mean giving Open WebUI control of Docker); use `tor-on.bat` for that.
+
 In Tor mode there is no per-run or per-setting way around Tor: the containers have no other route to the internet. Switching restarts Open WebUI and SearXNG (about 30 s); chats and settings are kept. The mode covers the stack only: your browser and other apps keep using your normal connection.
 
 ### What's protected
@@ -187,6 +189,7 @@ If you use the rebranded image, rebuild it after pulling: `docker build -t local
 | Web search returns little | Many engines block or rate-limit Tor exits for a few minutes; retry later, or enable more engines in `config/searxng/settings.yml`. |
 | SearXNG won't start | It refuses to run unless its traffic goes through Tor. Check `docker logs tor`; Tor needs a minute to connect at start. |
 | Research agent says "STOPPED: can't reach the internet through Tor" | Start the stack (`docker compose up -d`) and wait for `tor` to be healthy (`docker ps`), or switch to direct mode. |
+| No "Tor only" toggle in the chat box | Run `.\scripts\install-functions.ps1`, then reload the page. |
 | No Save & erase button under replies | Run `.\scripts\install-functions.ps1` (needs your account to exist), then reload the page. |
 | Save & erase says the folder isn't allowed | Only folders inside the archive folder (`CHAT_ARCHIVE_DIR` in `.env`) are shared with Open WebUI. To use another location, change `CHAT_ARCHIVE_DIR`, run `docker compose up -d`, then `.\scripts\install-functions.ps1`. |
 | Changes to `docker-compose.yml` have no effect | See the first-start note under [Configuration](#configuration). |
@@ -214,7 +217,7 @@ gateway/                    nginx forwards between the locked-down network and t
 scripts/fetch-models.py     one-off reranker and whisper download
 scripts/check-privacy.ps1   checks that no container can reach the internet except through Tor
 scripts/install-functions.ps1  adds or updates the Open WebUI add-ons
-open-webui-functions/       Open WebUI add-ons (Save & erase)
+open-webui-functions/       Open WebUI add-ons (Save & erase, Tor only)
 open-webui-custom/          optional de-branded Open WebUI image (Dockerfile + rebrand.py)
 research-agent/             the research agent (Python)
 local-ai-stack-plan.md      design notes, build phases and roadmap
