@@ -29,6 +29,7 @@ One installer sets up all of it: `install.bat`.
 - **Your documents:** upload PDFs and Office files. They are parsed by Docling, embedded with `nomic-embed-text`, and searched with hybrid (keyword + semantic) search and a local reranker.
 - **Web search** through a private SearXNG instance, routed through Tor; answers cite the pages they used.
 - **Voice:** speech to text with faster-whisper, text to speech with Kokoro, both local.
+- **Save & erase:** one button saves a chat as a Markdown file to a folder you pick, then erases it (and its uploaded files) from Open WebUI.
 - **Research agent:** plans searches, reads pages and PDFs, takes notes with verbatim quotes (and drops any quote it can't find in the source), looks for gaps, searches again, then writes a cited report with `gpt-oss:20b`. Every model call fits in a 16K context.
 - **Private by default:** offline mode, no telemetry, no update checks, no cloud connections, nothing reachable from the network.
 - **Locked-down network:** the containers have no route to the internet at all; the only way out is Tor, so even a misconfigured or updated container can't connect out directly.
@@ -75,6 +76,7 @@ Install these first, because they need admin rights and a reboot:
 2. Double-click **`install.bat`**.
 3. When asked, start **Ollama** from the Start menu.
 4. Open http://localhost:3000 and create your account. The first account becomes the admin, and sign-ups then close.
+5. Run `.\scripts\install-functions.ps1` to add the Save & erase button (the installer does this itself on a re-run once the account exists).
 
 The first install downloads about 27 GB, which takes 1–2 hours on a typical connection. The installer is safe to re-run: finished steps are skipped and interrupted downloads resume.
 
@@ -104,6 +106,7 @@ Open http://localhost:3000.
 - **Documents:** attach files to a chat, or build a reusable collection under Workspace > Knowledge.
 - **Web search:** toggle it per message with the globe icon.
 - **Voice:** use the microphone for dictation, or the headphones icon for a spoken conversation.
+- **Save & erase:** under any reply, click the download-arrow icon. A popup offers `D:\AI\chat-archive` (type another folder inside it, or just a subfolder name such as `projects\robotics`). The chat is saved as a readable Markdown file, and only once the file is safely on disk is the chat erased, along with any files you uploaded to it and their search index; the database is then compacted so the deleted text doesn't linger. Cancel keeps the chat. For chats you never want stored at all, use **Temporary Chat** in the model selector.
 - **Thinking** is off by default for speed. Turn it on for a hard question in Chat Controls > Advanced Params > Think.
 
 ### Research agent
@@ -117,7 +120,8 @@ Each run writes a folder under `research-agent\runs\` with the report, every sou
 | What | Where |
 |---|---|
 | Open WebUI settings, container images and ports | `docker-compose.yml` |
-| Secrets, Open WebUI image choice | `.env` (generated; never committed) |
+| Secrets, Open WebUI image choice, chat archive folder | `.env` (generated; never committed) |
+| Save & erase options (keep thinking, compact database) | Admin Panel > Functions > Save & erase > Valves |
 | SearXNG engines and options | `config/searxng/settings.yml` |
 | Research agent limits and models | `research-agent/research_agent/config.py` |
 | Ollama settings | user environment variables `OLLAMA_*` |
@@ -165,6 +169,8 @@ If you use the rebranded image, rebuild it after pulling: `docker build -t local
 | Web search returns little | Many engines block or rate-limit Tor exits for a few minutes; retry later, or enable more engines in `config/searxng/settings.yml`. |
 | SearXNG won't start | It refuses to run unless its traffic goes through Tor. Check `docker logs tor`; Tor needs a minute to connect at start. |
 | Research agent says "STOPPED: can't reach the internet through Tor" | Start the stack (`docker compose up -d`) and wait for `tor` to be healthy (`docker ps`). Or run with `--direct`. |
+| No Save & erase button under replies | Run `.\scripts\install-functions.ps1` (needs your account to exist), then reload the page. |
+| Save & erase says the folder isn't allowed | Only folders inside the archive folder (`CHAT_ARCHIVE_DIR` in `.env`) are shared with Open WebUI. To use another location, change `CHAT_ARCHIVE_DIR`, run `docker compose up -d`, then `.\scripts\install-functions.ps1`. |
 | Changes to `docker-compose.yml` have no effect | See the first-start note under [Configuration](#configuration). |
 
 ## Uninstall
@@ -186,6 +192,8 @@ tor/                        Tor client image (the only route to the internet)
 gateway/                    nginx forwards between the locked-down network and the host
 scripts/fetch-models.py     one-off reranker and whisper download
 scripts/check-privacy.ps1   checks that no container can reach the internet except through Tor
+scripts/install-functions.ps1  adds or updates the Open WebUI add-ons
+open-webui-functions/       Open WebUI add-ons (Save & erase)
 open-webui-custom/          optional de-branded Open WebUI image (Dockerfile + rebrand.py)
 research-agent/             the research agent (Python)
 local-ai-stack-plan.md      design notes, build phases and roadmap

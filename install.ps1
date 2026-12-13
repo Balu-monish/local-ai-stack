@@ -117,6 +117,7 @@ Set-UserEnv 'OLLAMA_CONTEXT_LENGTH' '16384'
 Set-UserEnv 'OLLAMA_KEEP_ALIVE' '30m'
 Set-UserEnv 'OLLAMA_NO_CLOUD' '1'               # no cloud models or account features
 Set-UserEnv 'HF_HOME' (Join-Path $InstallDir 'hf-cache')
+New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir 'chat-archive') | Out-Null
 New-Item -ItemType Directory -Force -Path $ModelsDir | Out-Null
 
 if (Test-Path $OllamaExe) {
@@ -176,7 +177,8 @@ $envFile = Join-Path $Root '.env'
 if (-not (Test-Path $envFile)) {
     (Get-Content (Join-Path $Root '.env.example') -Raw) `
         -replace '(?m)^WEBUI_SECRET_KEY=.*$', "WEBUI_SECRET_KEY=$(New-Secret)" `
-        -replace '(?m)^SEARXNG_SECRET=.*$', "SEARXNG_SECRET=$(New-Secret)" |
+        -replace '(?m)^SEARXNG_SECRET=.*$', "SEARXNG_SECRET=$(New-Secret)" `
+        -replace '(?m)^CHAT_ARCHIVE_DIR=.*$', "CHAT_ARCHIVE_DIR=$(Join-Path $InstallDir 'chat-archive')" |
         Set-Content -Path $envFile -Encoding ascii
     Write-Ok '.env created with new random secrets'
 } else {
@@ -217,6 +219,12 @@ if ($LASTEXITCODE -ne 0) { Stop-Install 'Downloading the reranker / whisper mode
 docker restart open-webui | Out-Null
 if (-not (Wait-Url 'http://127.0.0.1:3000/health' 300)) { Stop-Install 'Open WebUI did not come back after restart. Check: docker logs open-webui' }
 Write-Ok 'containers running'
+
+# Add-ons (the "Save & erase" button). They belong to the admin account, so on a fresh install this
+# waits until the account exists; run scripts\install-functions.ps1 after creating it.
+& (Join-Path $Root 'scripts\install-functions.ps1') | Out-Null
+if ($LASTEXITCODE -eq 0) { Write-Ok 'Open WebUI add-ons installed (Save & erase)' }
+else { $addonsPending = $true; Write-Note 'Add-ons not installed yet: create your account first (see "Next" below).' }
 
 # ---------------------------------------------------------------------------------------------
 Write-Step 'Ollama models'
@@ -272,7 +280,7 @@ if ($failed -eq 0) {
 Write-Host @"
 
 Next:
-  1. Open http://localhost:3000 and create your account (the first account becomes the admin).
+  1. Open http://localhost:3000 and create your account (the first account becomes the admin).$(if ($addonsPending) { "`n     Then run: .\scripts\install-functions.ps1   (adds the Save & erase button)" })
   2. Research from a terminal:
        cd "$agentDir"
        .\.venv\Scripts\python.exe -m research_agent "your question"

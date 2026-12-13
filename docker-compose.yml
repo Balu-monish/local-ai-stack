@@ -22,6 +22,7 @@ services:
     networks: [private]
     volumes:
       - open-webui:/app/backend/data
+      - ${CHAT_ARCHIVE_DIR:-D:/AI/chat-archive}:/archive   # "Save & erase" writes chats here (and only here)
     environment:
       WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
 
