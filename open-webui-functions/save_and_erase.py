@@ -1,7 +1,7 @@
 """
 title: Save & erase
 description: Save this chat as a Markdown file to a folder you choose, then erase it (and its uploaded files) from Open WebUI.
-version: 1.0.0
+version: 1.1.0
 """
 
 import asyncio
@@ -10,6 +10,7 @@ import sqlite3
 import time
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from types import SimpleNamespace
 from typing import Optional
 
 from pydantic import BaseModel, Field
@@ -23,6 +24,8 @@ from open_webui.retrieval.vector.async_client import ASYNC_VECTOR_DB_CLIENT
 from open_webui.storage.provider import Storage
 
 DB_PATH = "/app/backend/data/webui.db"
+# Temporary chats are never stored; their ids carry one of these prefixes ("local:" in older versions)
+TEMPORARY_PREFIXES = ("temporary:", "local:", "local")
 REASONING = re.compile(r"<details\s+type=\"reasoning\".*?</details>\s*", re.S)
 TOOL_CALLS = re.compile(r"<details\s+type=\"tool_calls\".*?</details>\s*", re.S)
 
@@ -195,23 +198,44 @@ class Action:
             if __event_emitter__:
                 await __event_emitter__({"type": "notification", "data": {"type": kind, "content": text}})
 
-        chat_id = body.get("chat_id")
+        chat_id = body.get("chat_id") or ""
         user_id = (__user__ or {}).get("id")
-        if not chat_id or chat_id.startswith("local") or not user_id:
-            await notify("warning", "This is a temporary chat: it isn't stored, so there is nothing to erase. Use Download instead.")
+        if not user_id:
+            await notify("error", "Couldn't tell which account this is; nothing was saved or erased.")
             return None
-        chat = await Chats.get_chat_by_id_and_user_id(chat_id, user_id)
-        if not chat:
-            await notify("error", "Chat not found.")
-            return None
+
+        temporary = not chat_id or chat_id.startswith(TEMPORARY_PREFIXES)
+        if temporary:
+            # Not stored anywhere: save what the browser sent; there is nothing to erase
+            messages = [dict(m) for m in (body.get("messages") or [])]
+            for m in messages:
+                if m.get("role") == "assistant":
+                    m.setdefault("model", body.get("model"))
+            first_user = next((m.get("content") for m in messages if m.get("role") == "user"), "") or ""
+            if not isinstance(first_user, str):
+                first_user = " ".join(p.get("text", "") for p in first_user if isinstance(p, dict))
+            stamps = [m.get("timestamp") for m in messages if isinstance(m.get("timestamp"), (int, float))]
+            chat = SimpleNamespace(
+                title="Temporary chat - " + (" ".join(first_user.split())[:60] or "untitled"),
+                created_at=min(stamps) if stamps else int(time.time()),
+                chat={"messages": messages, "models": [body.get("model")] if body.get("model") else []},
+            )
+        else:
+            chat = await Chats.get_chat_by_id_and_user_id(chat_id, user_id)
+            if not chat:
+                await notify("error", f"Chat not found (id {chat_id}). Nothing was saved or erased.")
+                return None
 
         answer = await __event_call__({
             "type": "input",
             "data": {
-                "title": "Save & erase this chat",
-                "message": (f"Save “{chat.title}” to this folder, then erase it from Open WebUI. "
-                            f"Type another folder inside {self.valves.HOST_FOLDER}, or just a subfolder name. "
-                            "Cancel keeps the chat."),
+                "title": "Save this temporary chat" if temporary else "Save & erase this chat",
+                "message": (
+                    ("Save this temporary chat to this folder. It isn't stored in Open WebUI, so there is "
+                     "nothing to erase: it disappears when you leave. " if temporary else
+                     f"Save “{chat.title}” to this folder, then erase it from Open WebUI. ")
+                    + f"Type another folder inside {self.valves.HOST_FOLDER}, or just a subfolder name. "
+                    + "Cancel keeps the chat."),
                 "placeholder": self.valves.HOST_FOLDER,
                 "value": self.valves.HOST_FOLDER,
             },
@@ -247,6 +271,11 @@ class Action:
             await notify("error", f"Couldn't save the chat ({e}). Nothing was erased.")
             return None
         saved_as = str(PureWindowsPath(shown) / target.name)
+
+        if temporary:
+            await status("Saved", done=True)
+            await notify("success", f"Saved to {saved_as}. This temporary chat disappears when you leave it.")
+            return None
 
         # 2. Erase: uploaded files and their index, child chats, the chat itself
         await status("Erasing…")

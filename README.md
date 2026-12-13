@@ -106,7 +106,7 @@ Open http://localhost:3000.
 - **Documents:** attach files to a chat, or build a reusable collection under Workspace > Knowledge.
 - **Web search:** toggle it per message with the globe icon.
 - **Voice:** use the microphone for dictation, or the headphones icon for a spoken conversation.
-- **Save & erase:** under any reply, click the download-arrow icon. A popup offers `D:\AI\chat-archive` (type another folder inside it, or just a subfolder name such as `projects\robotics`). The chat is saved as a readable Markdown file, and only once the file is safely on disk is the chat erased, along with any files you uploaded to it and their search index; the database is then compacted so the deleted text doesn't linger. Cancel keeps the chat. For chats you never want stored at all, use **Temporary Chat** in the model selector.
+- **Save & erase:** under any reply, click the download-arrow icon. A popup offers `D:\AI\chat-archive` (type another folder inside it, or just a subfolder name such as `projects\robotics`). The chat is saved as a readable Markdown file, and only once the file is safely on disk is the chat erased, along with any files you uploaded to it and their search index; the database is then compacted so the deleted text doesn't linger. Cancel keeps the chat. For chats you never want stored at all, use **Temporary Chat** in the model selector; the same button then just **saves** it (there is nothing stored to erase).
 - **Thinking** is off by default for speed. Turn it on for a hard question in Chat Controls > Advanced Params > Think.
 
 ### Research agent
