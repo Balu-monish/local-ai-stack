@@ -1,0 +1,107 @@
+# Local AI stack: everything except Ollama, which runs natively on Windows for direct GPU access.
+# Every port is bound to 127.0.0.1, so nothing is reachable from the network.
+#
+# Open WebUI settings below are applied on FIRST start only. After that the values saved in
+# Open WebUI's database win (Admin Panel changes persist). To re-apply them to an existing
+# install, change them in the Admin Panel, or start once with ENABLE_PERSISTENT_CONFIG=false.
+
+name: local-ai-stack
+
+services:
+  open-webui:
+    image: ${OPENWEBUI_IMAGE:-ghcr.io/open-webui/open-webui:main}
+    container_name: open-webui
+    restart: always
+    ports:
+      - "127.0.0.1:3000:8080"
+    volumes:
+      - open-webui:/app/backend/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
+
+      # Models (Ollama on the host)
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      DEFAULT_MODEL_PARAMS: '{"think": false}'   # thinking off by default; switch on per chat
+
+      # No phoning home
+      OFFLINE_MODE: "true"                        # no model downloads at runtime (install.ps1 pre-fetches them)
+      ENABLE_VERSION_UPDATE_CHECK: "false"
+      ENABLE_OPENAI_API: "false"
+      ENABLE_COMMUNITY_SHARING: "false"
+      ANONYMIZED_TELEMETRY: "false"
+      DO_NOT_TRACK: "true"
+
+      # Features off
+      ENABLE_SIGNUP: "false"                      # the first account (admin) can still be created
+      ENABLE_MESSAGE_RATING: "false"
+      ENABLE_NOTES: "false"
+      ENABLE_CODE_EXECUTION: "false"
+      ENABLE_CODE_INTERPRETER: "false"
+      ENABLE_IMAGE_GENERATION: "false"
+      ENABLE_CHANNELS: "false"
+
+      # Speed: no extra model call after every reply (chat titles stay on)
+      ENABLE_FOLLOW_UP_GENERATION: "false"
+      ENABLE_TAGS_GENERATION: "false"
+
+      # Documents: Docling parser, nomic embeddings via Ollama, hybrid search + local reranker
+      CONTENT_EXTRACTION_ENGINE: docling
+      DOCLING_SERVER_URL: http://host.docker.internal:5001
+      EMBEDDING_ENGINE: ollama
+      EMBEDDING_MODEL: nomic-embed-text
+      EMBEDDING_OLLAMA_BASE_URL: http://host.docker.internal:11434
+      EMBEDDING_QUERY_PREFIX: "search_query: "
+      EMBEDDING_CONTENT_PREFIX: "search_document: "
+      EMBEDDING_BATCH_SIZE: "16"
+      ENABLE_HYBRID_SEARCH: "true"
+      RERANKING_MODEL: /app/backend/data/models/bge-reranker-base
+      RETRIEVAL_TOP_K: "10"
+      RERANKING_TOP_K: "5"
+
+      # Web search via local SearXNG
+      ENABLE_WEB_SEARCH: "true"
+      WEB_SEARCH_ENGINE: searxng
+      SEARXNG_QUERY_URL: http://host.docker.internal:8888/search?q=<query>
+      WEB_SEARCH_RESULT_COUNT: "5"
+      WEB_LOADER_TIMEOUT: "10"                    # give up on a slow page after 10 s
+
+      # Voice: local faster-whisper (speech to text) + Kokoro (text to speech)
+      WHISPER_MODEL: small
+      AUDIO_TTS_ENGINE: openai
+      AUDIO_TTS_OPENAI_API_BASE_URL: http://host.docker.internal:8880/v1
+      AUDIO_TTS_OPENAI_API_KEY: not-needed
+      AUDIO_TTS_MODEL: kokoro
+      AUDIO_TTS_VOICE: af_heart
+
+  searxng:
+    image: searxng/searxng:latest
+    container_name: searxng
+    restart: always
+    ports:
+      - "127.0.0.1:8888:8080"
+    volumes:
+      - ./config/searxng:/etc/searxng:ro
+      - searxng-cache:/var/cache/searxng
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET}
+
+  docling:
+    image: quay.io/docling-project/docling-serve-cpu:latest
+    container_name: docling
+    restart: always
+    ports:
+      - "127.0.0.1:5001:5001"
+
+  kokoro:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    container_name: kokoro
+    restart: always
+    ports:
+      - "127.0.0.1:8880:8880"
+
+volumes:
+  open-webui:
+    name: open-webui        # fixed name so an existing install's data is reused
+  searxng-cache:

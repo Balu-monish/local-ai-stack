@@ -1,0 +1,24 @@
+# Secrets and local settings
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Research output (your research stays on your machine)
+research-agent/runs/
+
+# Databases, backups, models, caches
+*.db
+*.sqlite
+*.bak*
+*.gguf
+models/
+hf-cache/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

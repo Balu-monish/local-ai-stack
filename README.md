@@ -1,0 +1,193 @@
+# Local AI Stack
+
+**A private AI workstation for one Windows PC.** Chat with local models, ask questions about your own documents, search the web, talk to it by voice, and run a research agent that reads dozens of sources and writes a cited report. No cloud AI service is involved, and every service listens on `127.0.0.1` only.
+
+One installer sets up all of it: `install.bat`.
+
+---
+
+## Contents
+- [Features](#features)
+- [How it fits together](#how-it-fits-together)
+- [Requirements](#requirements)
+- [Quick start](#quick-start)
+- [Using it](#using-it)
+- [Configuration](#configuration)
+- [Performance](#performance)
+- [Privacy](#privacy)
+- [Updating](#updating)
+- [Troubleshooting](#troubleshooting)
+- [Uninstall](#uninstall)
+- [Repository layout](#repository-layout)
+- [Roadmap](#roadmap)
+- [Credits and licences](#credits-and-licences)
+
+---
+
+## Features
+- **Chat** with `qwen3.5:9b` on your GPU, with an optional uncensored secondary model.
+- **Your documents:** upload PDFs and Office files. They are parsed by Docling, embedded with `nomic-embed-text`, and searched with hybrid (keyword + semantic) search and a local reranker.
+- **Web search** through a private SearXNG instance; answers cite the pages they used.
+- **Voice:** speech to text with faster-whisper, text to speech with Kokoro, both local.
+- **Research agent:** plans searches, reads pages and PDFs, takes notes with verbatim quotes (and drops any quote it can't find in the source), looks for gaps, searches again, then writes a cited report with `gpt-oss:20b`. Every model call fits in a 16K context.
+- **Private by default:** offline mode, no telemetry, no update checks, no cloud connections, nothing reachable from the network.
+- **Tuned for an 8 GB GPU:** flash attention, 8-bit KV cache, no extra model calls after each reply.
+
+## How it fits together
+```
+                    you (browser at localhost:3000, or the terminal)
+                                       │
+           ┌───────────────────────────┴───────────────────────────┐
+           ▼                                                       ▼
+   Open WebUI (Docker)                                   Research agent (Python)
+   chat · documents · web search · voice                 plan → search → read → notes
+   ├─ faster-whisper (speech to text)                    → find gaps → repeat → cited report
+   └─ bge-reranker-base (reranking)                                │
+           │            │            │            │                │
+           ▼            ▼            ▼            ▼                ▼
+        Ollama       SearXNG      Docling       Kokoro      (uses Ollama, SearXNG, Docling)
+     (native, GPU)  (web search)  (PDF → text)  (speech)
+     qwen3.5:9b · nomic-embed-text · gpt-oss:20b
+```
+Ollama runs natively on Windows for direct GPU access; everything else runs in Docker.
+
+## Requirements
+| | Minimum | Tested on |
+|---|---|---|
+| OS | Windows 11 | Windows 11 Home |
+| GPU | NVIDIA, 8 GB VRAM, current driver | RTX 4060 Laptop, 8 GB |
+| RAM | 16 GB (24 GB+ for `gpt-oss:20b`) | 24 GB |
+| Disk | about 35 GB free (42 GB with the optional model) | internal SSD |
+
+Install these first, because they need admin rights and a reboot:
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), which also sets up WSL 2. Start it before installing.
+- [Python 3.12](https://www.python.org/downloads/), for the research agent.
+
+## Quick start
+1. Download or clone this repository.
+2. Double-click **`install.bat`**.
+3. When asked, start **Ollama** from the Start menu.
+4. Open http://localhost:3000 and create your account. The first account becomes the admin, and sign-ups then close.
+
+The first install downloads about 27 GB, which takes 1–2 hours on a typical connection. The installer is safe to re-run: finished steps are skipped and interrupted downloads resume.
+
+### Installer options
+```powershell
+.\install.ps1                                    # defaults: D:\AI (C:\AI if there is no D:), gpt-oss included
+.\install.ps1 -InstallDir E:\AI                  # put Ollama and the models elsewhere
+.\install.ps1 -WithAbliterated                   # add the uncensored secondary model (~6.6 GB)
+.\install.ps1 -SkipReportModel                   # under 24 GB RAM: skip gpt-oss:20b (~13 GB)
+.\install.ps1 -WslMemoryGB 8                     # memory cap for Docker (default 6 GB)
+.\install.ps1 -Rebrand                           # de-branded Open WebUI; see "Credits and licences"
+```
+
+### What the installer does
+1. Checks the GPU, RAM, disk space, Docker and Python.
+2. Installs Ollama into `<InstallDir>\ollama` and sets its environment variables: models folder, flash attention, `q8_0` KV cache, 16K context, two loaded models, 30-minute keep-alive.
+3. Sets the WSL memory cap in `%USERPROFILE%\.wslconfig`.
+4. Generates random secrets into `.env`.
+5. Starts the containers from `docker-compose.yml`, with every setting preconfigured.
+6. Downloads the reranker and whisper models once, so Open WebUI can run fully offline.
+7. Pulls the Ollama models.
+8. Creates the research agent's virtual environment and runs a health check of every service.
+
+## Using it
+### Chat, documents, web search, voice
+Open http://localhost:3000.
+- **Documents:** attach files to a chat, or build a reusable collection under Workspace > Knowledge.
+- **Web search:** toggle it per message with the globe icon.
+- **Voice:** use the microphone for dictation, or the headphones icon for a spoken conversation.
+- **Thinking** is off by default for speed. Turn it on for a hard question in Chat Controls > Advanced Params > Think.
+
+### Research agent
+```powershell
+cd research-agent
+.\.venv\Scripts\python.exe -m research_agent "tactile sensing for robot hands, 2024-26"
+```
+Each run writes a folder under `research-agent\runs\` with the report, every source, all notes (kept and dropped), per-round details and model usage. Runs are never committed. See [`research-agent/README.md`](research-agent/README.md) for all options (`--rounds`, `--max-sources`, `--report-model`, ...).
+
+## Configuration
+| What | Where |
+|---|---|
+| Open WebUI settings, container images and ports | `docker-compose.yml` |
+| Secrets, Open WebUI image choice | `.env` (generated; never committed) |
+| SearXNG engines and options | `config/searxng/settings.yml` |
+| Research agent limits and models | `research-agent/research_agent/config.py` |
+| Ollama settings | user environment variables `OLLAMA_*` |
+
+> Open WebUI applies the settings in `docker-compose.yml` on **first start only**. After that, changes made in its Admin Panel are stored in its database and take priority.
+
+## Performance
+Measured on the reference laptop (RTX 4060 Laptop 8 GB, Ryzen 7 7435HS, 24 GB RAM):
+
+| | Speed |
+|---|---|
+| `qwen3.5:9b` chat, 16K context | ~34 tokens/s (about 88% of the model on the GPU) |
+| `gpt-oss:20b` | ~26 tokens/s, ~60 s to load from cold |
+| Research run, 3 rounds | ~33 min: 28 sources read, 23 cited, ~580 verified notes |
+
+## Privacy
+- Every model runs locally; prompts and documents never leave the machine.
+- All services bind to `127.0.0.1`, so nothing is reachable from your network.
+- Open WebUI runs in offline mode, with telemetry, update checks, community sharing and the OpenAI connection turned off.
+- **What does leave the machine:** web search queries (via SearXNG to search engines) and page fetches. These reveal your IP address to the sites involved. Routing them through Tor or a VPN is on the [roadmap](#roadmap).
+
+## Updating
+```powershell
+docker compose pull
+docker compose up -d
+```
+If you use the rebranded image, rebuild it after pulling: `docker build -t local-ai-webui .\open-webui-custom`. The build fails loudly if an Open WebUI update breaks the rebrand. Update Ollama models with `ollama pull <model>`.
+
+## Troubleshooting
+| Problem | Fix |
+|---|---|
+| Ollama doesn't respond on port 11434 | Start it from the Start menu (not from a script or terminal). Check nothing else holds the port: `netsh interface portproxy show all` (an old WSL forwarding rule can block it). |
+| Models are stored in the wrong folder | The Ollama app keeps its own models folder in `%LOCALAPPDATA%\Ollama\db.sqlite` that overrides `OLLAMA_MODELS`; re-run the installer, which fixes it. |
+| Replies are slow | Close GPU-heavy apps (games, browsers with hardware acceleration). Leave thinking off unless needed. |
+| Containers restart or get killed | Raise the WSL memory cap: `.\install.ps1 -WslMemoryGB 8`, then `wsl --shutdown` and restart Docker Desktop. |
+| An uploaded PDF takes long or shows no text | Docling runs on the CPU, so large or scanned PDFs take a while; check `docker logs docling`. |
+| Web search returns little | Search engines rate-limit automated queries; enable more engines in `config/searxng/settings.yml`. |
+| Changes to `docker-compose.yml` have no effect | See the first-start note under [Configuration](#configuration). |
+
+## Uninstall
+```powershell
+.\uninstall.ps1               # remove the containers, keep your data
+.\uninstall.ps1 -RemoveData   # also delete chats, accounts, documents and settings (asks to confirm)
+```
+Ollama and its models are left in place: uninstall Ollama from Settings > Apps, then delete the models folder.
+
+## Repository layout
+```
+install.bat                 one-click installer (runs install.ps1)
+install.ps1                 installer: checks, Ollama, containers, models, research agent, health check
+uninstall.ps1               removes the containers (and optionally the data)
+docker-compose.yml          Open WebUI, SearXNG, Docling, Kokoro, with Open WebUI settings
+.env.example                template for .env (secrets are generated at install)
+config/searxng/             SearXNG settings
+scripts/fetch-models.py     one-off reranker and whisper download
+open-webui-custom/          optional de-branded Open WebUI image (Dockerfile + rebrand.py)
+research-agent/             the research agent (Python)
+local-ai-stack-plan.md      design notes, build phases and roadmap
+```
+
+## Roadmap
+- **Privacy hardening:** web traffic through Tor (or a VPN), a locked-down container network whose only way out is Tor, and data-at-rest guidance.
+- **Your documents + the web** in one research run, plus open-access scholarly sources.
+- **Run research from Open WebUI** as a tool.
+- **Report quality:** source quality scoring, finding where sources disagree, section-by-section reports, and automatic citation checking.
+
+Details are in [`local-ai-stack-plan.md`](local-ai-stack-plan.md).
+
+## Credits and licences
+This project ties together, and does not include, these components, each under its own licence:
+[Ollama](https://github.com/ollama/ollama) ·
+[Open WebUI](https://github.com/open-webui/open-webui) ·
+[SearXNG](https://github.com/searxng/searxng) ·
+[Docling](https://github.com/docling-project/docling-serve) ·
+[Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) ·
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper) ·
+[trafilatura](https://github.com/adbar/trafilatura) ·
+the Qwen, gpt-oss, nomic-embed-text and BGE models.
+
+**About `-Rebrand`:** Open WebUI's licence forbids removing its branding, except for deployments with 50 or fewer end users in any rolling 30-day period (and a few other cases). The rebrand is off by default; use it only if your deployment meets those terms.
