@@ -1,0 +1,39 @@
+// opencode global config for the local AI stack (installed to ~/.config/opencode/opencode.jsonc
+// by scripts\install-coding.ps1). Local only: Ollama models, nothing sent to a cloud provider.
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // qwen3.5:9b on the GPU; good for small, well-scoped edits (16K context)
+  "model": "ollama/qwen3.5:9b",
+
+  // opencode reads each model's maximum from Ollama (262K for qwen3.5), but Ollama serves
+  // OLLAMA_CONTEXT_LENGTH=16384. Without these limits opencode never compacts and Ollama silently
+  // cuts the start of the prompt (the rules) once a session grows past 16K.
+  "providers": {
+    "ollama": {
+      "models": {
+        "qwen3.5:9b": { "limit": { "context": 16384, "output": 4096 } },
+        "huihui_ai/qwen3.5-abliterated:9b": { "limit": { "context": 16384, "output": 4096 } },
+        "gpt-oss:20b": { "limit": { "context": 16384, "output": 4096 } }
+      }
+    }
+  },
+
+  // No update checks (global-only setting)
+  "update": "disable",
+
+  // Last matching rule wins. Reading is free; anything that changes files or runs commands asks;
+  // nothing goes to the web.
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "ask" },
+    { "action": "read", "resource": "*", "effect": "allow" },
+    { "action": "glob", "resource": "*", "effect": "allow" },
+    { "action": "grep", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "git status*", "effect": "allow" },
+    { "action": "shell", "resource": "git diff*", "effect": "allow" },
+    { "action": "shell", "resource": "git log*", "effect": "allow" },
+    { "action": "shell", "resource": "git push*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*", "effect": "deny" },
+    { "action": "websearch", "resource": "*", "effect": "deny" }
+  ]
+}

@@ -116,6 +116,18 @@ cd research-agent
 ```
 Each run writes a folder under `research-agent\runs\` with the report, every source, all notes (kept and dropped), per-round details and model usage. Runs are never committed. See [`research-agent/README.md`](research-agent/README.md) for all options (`--rounds`, `--max-sources`, `--report-model`, ...).
 
+### Coding (opencode, local models)
+```powershell
+.\scripts\install-coding.ps1     # once: installs opencode, its config and the coding rules
+cd C:\path\to\your\project
+opencode
+```
+- **Local only:** opencode talks to Ollama on 127.0.0.1 (`qwen3.5:9b` by default; pick another local model with `/models`). Nothing is sent to a cloud provider, update checks are off, the free hosted models are hidden, and web fetch/search are denied.
+- **Good for small, well-scoped edits.** The 9B model has 16K of context, and opencode's own instructions take a large part of it. The config tells opencode the real 16K limit so it compacts long sessions instead of letting Ollama silently cut the start of the prompt.
+- **Permissions:** reading and `git status/diff/log` are free; every edit and command asks first; `git push` is denied.
+- **Rules:** [`coding/AGENTS.md`](coding/AGENTS.md), the Karpathy guidelines (think first, keep it simple, change only what's asked, verify) plus a handoff rule: the agent reads `HANDOFF.md` at the start of a session and updates it when you say "handoff" or a task is done.
+- opencode doesn't pick up other coding assistants' rule files or skills (`OPENCODE_DISABLE_CLAUDE_CODE=1`).
+
 ## Configuration
 | What | Where |
 |---|---|
@@ -124,6 +136,7 @@ Each run writes a folder under `research-agent\runs\` with the report, every sou
 | Save & erase options (keep thinking, compact database) | Admin Panel > Functions > Save & erase > Valves |
 | SearXNG engines and options | `config/searxng/settings.yml` |
 | Research agent limits and models | `research-agent/research_agent/config.py` |
+| opencode model, limits and permissions; coding rules | `coding/opencode.jsonc`, `coding/AGENTS.md` (copied to `~/.config/opencode/` by `scripts/install-coding.ps1`) |
 | Ollama settings | user environment variables `OLLAMA_*` |
 
 > Open WebUI applies the settings in `docker-compose.yml` on **first start only**. After that, changes made in its Admin Panel are stored in its database and take priority.
@@ -227,12 +240,14 @@ scripts/install-functions.ps1  adds or updates the Open WebUI add-ons
 open-webui-functions/       Open WebUI add-ons (Save & erase, Tor only)
 open-webui-custom/          optional de-branded Open WebUI image (Dockerfile + rebrand.py)
 research-agent/             the research agent (Python)
+coding/                     opencode config and coding rules (AGENTS.md)
+scripts/install-coding.ps1  installs opencode and copies its config and rules
 ```
 
 ## Roadmap
 - **Your documents + the web** in one research run, plus open-access scholarly sources.
 - **Run research from Open WebUI** as a tool.
-- **Report quality:** source quality scoring, finding where sources disagree, section-by-section reports, and automatic citation checking.
+- **Citation checking:** check every citation against its source.
 
 ## Credits and licences
 This project ties together, and does not include, these components, each under its own licence:
@@ -243,6 +258,8 @@ This project ties together, and does not include, these components, each under i
 [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) ·
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ·
 [trafilatura](https://github.com/adbar/trafilatura) ·
+[opencode](https://github.com/anomalyco/opencode) ·
+the coding rules in `coding/AGENTS.md` from [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) (MIT) ·
 the Qwen, gpt-oss, nomic-embed-text and BGE models.
 
 **About `-Rebrand`:** Open WebUI's licence forbids removing its branding, except for deployments with 50 or fewer end users in any rolling 30-day period (and a few other cases). The rebrand is off by default; use it only if your deployment meets those terms.
