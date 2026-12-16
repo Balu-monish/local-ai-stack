@@ -25,6 +25,9 @@ services:
       - ${CHAT_ARCHIVE_DIR:-D:/AI/chat-archive}:/archive   # "Save & erase" writes chats here (and only here)
     environment:
       WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
+      # Only the UI's own page may call the API from a browser (default '*' allows any website).
+      # Read from the environment on every start, not stored in the database.
+      CORS_ALLOW_ORIGIN: "http://localhost:3000;http://127.0.0.1:3000"
 
       # Outbound web traffic (web search page fetches, one-off model downloads) through Tor.
       # Local services are reached directly via the gateway.
