@@ -1,6 +1,8 @@
 """Research loop: plan -> [search -> fetch -> notes -> find gaps] x rounds -> report."""
 
 import re
+import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -135,6 +137,7 @@ class Round:
     sources_tried: int = 0
     sources_read: int = 0
     notes_added: int = 0
+    fetch_wait_s: float = 0.0  # time spent waiting for pages (the rest overlapped with note-taking)
     stop_reason: str = ""
 
 
@@ -218,8 +221,23 @@ class ResearchAgent:
         self.web = Web(cfg)
         self.log = log
         self._tried_urls: set[str] = set()
+        # Downloads run in the background so the next pages are ready when the model finishes notes
+        self._pool = ThreadPoolExecutor(max_workers=max(1, cfg.prefetch_pages), thread_name_prefix="fetch")
+        self._fetches: dict[str, Future] = {}  # by normalised URL; kept across rounds until read
+
+    def _fetch(self, url: str) -> Future:
+        key = normalise_url(url)
+        if key not in self._fetches:
+            self._fetches[key] = self._pool.submit(self.web.fetch_text, url)
+        return self._fetches[key]
 
     def run(self, question: str) -> Run:
+        try:
+            return self._run(question)
+        finally:
+            self._pool.shutdown(wait=False, cancel_futures=True)
+
+    def _run(self, question: str) -> Run:
         run = Run(question=question)
 
         first = Round(number=1, queries=self.plan(run))
@@ -289,15 +307,16 @@ class ResearchAgent:
         rnd.sources_tried = len(run.sources) - sources_before
         rnd.sources_read = sum(1 for s in run.sources[sources_before:] if s.status == "ok")
         rnd.notes_added = len(run.notes) - notes_before
-        self.log(f"  round {rnd.number}: {rnd.sources_read} sources read, {rnd.notes_added} notes added")
+        self.log(f"  round {rnd.number}: {rnd.sources_read} sources read, {rnd.notes_added} notes added, "
+                 f"{rnd.fetch_wait_s:.0f} s waiting for pages")
 
     def search(self, queries: list[str]) -> list[dict]:
-        """Search each query and interleave the results so no single query dominates.
+        """Search each query (in parallel) and interleave the results so no single query dominates.
         Skips URLs already tried in earlier rounds."""
         per_query = []
-        for q in queries:
+        for q, f in [(q, self._pool.submit(self.web.search, q)) for q in queries]:
             try:
-                per_query.append(self.web.search(q))
+                per_query.append(f.result())
             except Exception as e:
                 self.log(f"  search failed for {q!r}: {e}")
         seen, out = set(), []
@@ -312,22 +331,32 @@ class ResearchAgent:
         return out
 
     def read_sources(self, run: Run, rnd: Round, candidates: list[dict], limit: int):
-        """Fetch and take notes on candidates until `limit` are read, moving on when a page fails."""
+        """Fetch and take notes on candidates until `limit` are read, moving on when a page fails.
+        The next few candidates download in the background while the model takes notes."""
         read_ok = 0
-        for item in candidates:
+        for idx, item in enumerate(candidates):
             if read_ok >= limit:
                 break
-            self._tried_urls.add(normalise_url(item["url"]))
+            # Keep this page and the next few downloading; one spare beyond what's still needed,
+            # since some pages fail (403s, too short)
+            window = min(1 + self.cfg.prefetch_pages, limit - read_ok + 1)
+            for nxt in candidates[idx: idx + window]:
+                self._fetch(nxt["url"])
+            key = normalise_url(item["url"])
+            self._tried_urls.add(key)
             s = Source(id=len(run.sources) + 1, url=item["url"], title=item["title"],
                        query=item["query"], round=rnd.number, snippet=item["snippet"])
             run.sources.append(s)
             self.log(f"  [{s.id}] ({read_ok}/{limit} read) {s.url}")
+            t0 = time.time()
             try:
-                title, text = self.web.fetch_text(s.url)
+                title, text = self._fetches.pop(key).result()
             except Exception as e:
                 s.status = f"error: {type(e).__name__}: {str(e)[:120]}"
                 self.log(f"      skipped ({s.status.splitlines()[0]})")
                 continue
+            finally:
+                rnd.fetch_wait_s = round(rnd.fetch_wait_s + time.time() - t0, 1)
             s.title = title or s.title
             s.chars = len(text)
             if len(text) < self.cfg.min_page_chars:

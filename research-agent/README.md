@@ -4,7 +4,8 @@ Local research reports with citations, built on the local AI stack (see the main
 
 ```
 plan queries (qwen3.5:9b)
-  -> round: search (SearXNG) -> fetch pages / PDFs (trafilatura / Docling)
+  -> round: search (SearXNG, queries in parallel) -> fetch pages / PDFs (trafilatura / Docling;
+            the next 3 pages download in the background while the model takes notes)
             -> notes per page with verbatim quotes (qwen3.5:9b) -> drop notes whose quote isn't in the page
   -> find gaps in the notes (qwen3.5:9b) -> new queries for the gaps -> another round
      ... until no important gaps, the round or source limit, or a round adds few notes

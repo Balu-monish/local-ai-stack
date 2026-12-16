@@ -60,3 +60,5 @@ class Config:
     report_notes_chars: int = 32000
 
     fetch_timeout: float = 30.0
+    # Pages fetched in the background while the model takes notes on the current one
+    prefetch_pages: int = 3
