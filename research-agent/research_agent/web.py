@@ -60,21 +60,23 @@ class Web:
                         "snippet": item.get("content", ""), "query": query})
         return out
 
-    def fetch_text(self, url: str) -> tuple[str, str]:
-        """Return (title, text). Raises on network errors; returns empty text if nothing readable."""
+    def fetch_text(self, url: str) -> tuple[str, str, str]:
+        """Return (title, text, final URL after redirects). Raises on network errors; returns empty
+        text if nothing readable."""
         r = self.client.get(url)
         r.raise_for_status()
+        final = str(r.url)
         ctype = r.headers.get("content-type", "").lower()
 
         if "pdf" in ctype or url.lower().split("?")[0].endswith(".pdf"):
-            return "", self._pdf_to_text(r.content, url)
+            return "", self._pdf_to_text(r.content, url), final
 
         html = r.text
         text = trafilatura.extract(html, url=url, include_tables=True, include_comments=False,
                                    output_format="markdown", favor_recall=True) or ""
         meta = trafilatura.extract_metadata(html, default_url=url)
         title = (meta.title if meta and meta.title else "") or ""
-        return title, text
+        return title, text, final
 
     def _pdf_to_text(self, data: bytes, url: str) -> str:
         name = urlsplit(url).path.rsplit("/", 1)[-1] or "document.pdf"

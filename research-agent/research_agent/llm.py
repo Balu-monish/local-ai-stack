@@ -81,3 +81,25 @@ class LLM:
         if schema:
             return json.loads(content)
         return content.strip()
+
+    def embed(self, stage: str, texts: list[str], prefix: str = "clustering: ") -> list[list[float]]:
+        """Embedding vectors (unit length) for short texts. nomic-embed-text expects a task prefix."""
+        t0, vecs, tokens = time.time(), [], 0
+        for i in range(0, len(texts), 64):
+            r = self.client.post(f"{self.cfg.ollama_url}/api/embed", json={
+                "model": self.cfg.embed_model, "input": [prefix + t for t in texts[i:i + 64]]})
+            r.raise_for_status()
+            data = r.json()
+            vecs += data["embeddings"]
+            tokens = max(tokens, data.get("prompt_eval_count", 0))
+        self.usage.append({"stage": stage, "attempts": 1, "model": self.cfg.embed_model,
+                           # batches of short texts, not one context: kept out of the largest-call figure
+                           "prompt_tokens": tokens, "output_tokens": 0, "total_tokens": 0,
+                           "seconds": round(time.time() - t0, 1), "done_reason": "embed",
+                           "within_context": True, "texts": len(texts)})
+        return [unit(v) for v in vecs]
+
+
+def unit(v: list[float]) -> list[float]:
+    s = sum(x * x for x in v) ** 0.5 or 1.0
+    return [x / s for x in v]

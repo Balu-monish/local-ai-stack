@@ -29,6 +29,13 @@ def main():
     p.add_argument("--no-save", action="store_true", help="print the report only; write nothing to disk")
     p.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "runs"))
     a = p.parse_args()
+    # Piped or redirected output on Windows uses an old code page; never crash on characters like
+    # the model's non-breaking hyphens (files are always written as UTF-8)
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except AttributeError:
+            pass
 
     cfg = Config()
     if a.report_model:
@@ -85,7 +92,11 @@ def main():
             indent=2), encoding="utf-8")
         (run_dir / "usage.json").write_text(json.dumps(usage, indent=2), encoding="utf-8")
         (run_dir / "rounds.json").write_text(json.dumps(
-            {"stop_reason": run.stop_reason, "rounds": [asdict(r) for r in run.rounds]}, indent=2), encoding="utf-8")
+            {"stop_reason": run.stop_reason, "rounds": [asdict(r) for r in run.rounds],
+             "remaining_gaps": run.remaining_gaps}, indent=2), encoding="utf-8")
+        (run_dir / "analysis.json").write_text(json.dumps(
+            {"sections": run.sections, "claim_groups_checked": run.claim_groups_checked,
+             "disagreements": run.disagreements}, indent=2), encoding="utf-8")
 
     log("")
     log(f"Done in {(time.time() - t0) / 60:.1f} min")
@@ -95,6 +106,13 @@ def main():
     log(f"  sources read: {run.sources_read}/{len(run.sources)}")
     log(f"  notes kept: {len(run.notes)}, dropped (unverified quote): {len(run.dropped_notes)}, "
         f"used in report: {run.report_notes_used}")
+    kinds: dict[str, int] = {}
+    for s in run.sources:
+        if s.status == "ok":
+            kinds[s.kind] = kinds.get(s.kind, 0) + 1
+    log(f"  source types: " + ", ".join(f"{k} {n}" for k, n in sorted(kinds.items(), key=lambda kv: -kv[1])))
+    log(f"  report: {len(run.sections)} sections, {len(run.report.split()):,} words, "
+        f"{len(run.disagreements)} disagreements found in {run.claim_groups_checked} claim groups")
     log(f"  model calls: {len(usage)}, largest call: {biggest:,} tokens of {cfg.num_ctx:,}"
         + ("" if all(u["within_context"] for u in usage) else "  (SOME CALLS EXCEEDED THE LIMIT)"))
     for problem in run.citation_problems:

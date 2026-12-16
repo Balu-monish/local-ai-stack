@@ -7,9 +7,18 @@ plan queries (qwen3.5:9b)
   -> round: search (SearXNG, queries in parallel) -> fetch pages / PDFs (trafilatura / Docling;
             the next 3 pages download in the background while the model takes notes)
             -> notes per page with verbatim quotes (qwen3.5:9b) -> drop notes whose quote isn't in the page
+            -> each source labelled by type from its URL: peer-reviewed > preprint > institutional
+               > news / web > vendor/market
   -> find gaps in the notes (qwen3.5:9b) -> new queries for the gaps -> another round
-     ... until no important gaps, the round or source limit, or a round adds few notes
-  -> report from the notes only (gpt-oss:20b) -> references added by code, citations checked
+     ... until no important gaps (round 2: high or medium; later rounds: high only),
+         the round or source limit, or a round adds few notes
+  -> report, section by section:
+       where sources disagree: similar claims from different sources grouped (nomic-embed-text),
+         each group checked for real disagreement (qwen3.5:9b)
+       outline: 3-6 sections (qwen3.5:9b); each note goes to its closest section (embeddings)
+       each section written from its own notes (gpt-oss:20b), better sources first
+       summary + gaps and limitations (gpt-oss:20b), from the written sections and the open gaps
+     -> citations not backed by that part's notes removed and reported; references built by code
 ```
 
 ## Run
@@ -53,14 +62,17 @@ Each run writes a folder under `runs\`:
 | `notes.json` | Notes kept (quote found in the page) and dropped (quote not found) |
 | `sources.json` | Every source tried, and whether it was read, too short, or failed |
 | `usage.json` | Every model call: tokens in/out, time, and whether it stayed within 16K |
-| `rounds.json` | Each round's queries, the gaps they targeted, sources and notes added, and why the loop stopped |
+| `rounds.json` | Each round's queries, the gaps they targeted, sources and notes added, why the loop stopped, and the gaps still open |
+| `analysis.json` | The report's sections (notes assigned and used, words) and the disagreements found, with the claims behind them |
 | `log.txt` | The progress log |
 
 ## Guarantees
 
 - Every model call stays within 16K tokens: checked before each call, recorded after.
 - Notes must quote the page word for word; notes whose quote can't be found are dropped.
-- The report only sees notes, not pages, and cites by source number. The references list is built by code, so URLs can't be invented. Citations to sources with no notes are flagged.
+- The report only sees notes, not pages, and cites by source number. The references list is built by code, so URLs can't be invented. Each section may only cite sources in the notes it was given; any other citation is removed and listed in the run summary.
+- Reference markers copied from papers into notes (like "[34]") are stripped, so they can't be mistaken for source numbers.
+- Source types are a heuristic from the URL (domain, DOI), not a check of the page.
 - Page text is treated as untrusted data in the prompts.
 - In Tor mode, no page is fetched outside Tor.
 

@@ -56,8 +56,19 @@ class Config:
     max_chunks_per_page: int = 2   # long surveys: the first ~48k characters hold most of the substance
     min_page_chars: int = 500
 
-    # Report: how much note text goes into the single report call (~8k tokens)
-    report_notes_chars: int = 32000
+    # Report, written section by section: an outline, then one call per section with that
+    # section's own notes, then the summary. Each call stays under num_ctx.
+    embed_model: str = "nomic-embed-text"
+    outline_digest_chars: int = 30000     # ~7.5k tokens of notes shown when planning sections
+    max_sections: int = 6
+    section_notes_chars: int = 24000      # ~6k tokens of notes per section call
+    summary_input_chars: int = 28000      # written sections shown to the summary call
+
+    # Where sources disagree: similar claims from different sources are grouped (by embedding
+    # similarity, after removing what all notes share) and checked for real disagreement
+    similar_claim_threshold: float = 0.55
+    max_claim_groups: int = 30
+    groups_per_check: int = 6
 
     fetch_timeout: float = 30.0
     # Pages fetched in the background while the model takes notes on the current one
