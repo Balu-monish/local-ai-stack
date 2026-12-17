@@ -62,7 +62,7 @@ def test_table():
 
 
 def test_invalid_evidence(run):
-    (run / "report.md").write_text("Pressure did not rise by 2.5 kPa [1].")
+    (run / "report.md").write_text("Pressure climbed by 2.5 kPa [1].")
     model = Mock()
     model.chat.return_value = dict(label="supported", evidence=[999], reason="wrong")
     assert verify(run, model)[0]["label"] == "no source text"
@@ -94,3 +94,59 @@ def test_long_page(run):
     entry = verify(run, model)[0]
     assert "Pressure rose quickly" in entry["quote"]
     assert len(model.chat.call_args.args[3].encode()) < 14500
+
+@pytest.mark.parametrize("assertion, source", [
+    ("Pressure rose by 3.5 kPa", 1),
+    ("Pressure rose by 2.5 kPa", 404),
+    ("The pump was not active", 1),
+])
+def test_bad_citation(run, assertion, source):
+    (run / "sources.json").write_text('[{"id": 1}]')
+    (run / "report.md").write_text(f"{assertion} [{source}].")
+    if "pump" in assertion:
+        (run / "pages").mkdir()
+        (run / "pages/1.txt").write_text("The pump was active.")
+    model = Mock()
+    entry = verify(run, model)[0]
+    assert entry["label"] == "not supported"
+    assert bool(entry["quote"]) == (source == 1)
+    model.chat.assert_not_called()
+
+
+def test_table_evidence_is_separate_per_source(run):
+    (run / "report.md").write_text("| Trial | Pressure rose; temperature fell | [1, 2] |")
+    (run / "pages").mkdir()
+    (run / "pages/2.txt").write_text("The temperature dropped.")
+    model = Mock()
+    model.chat.return_value = dict(label="partly supported", evidence=[1], reason="One result")
+    entries = verify(run, model)
+    assert [entry["quote"] for entry in entries] == ["Pressure rose by 2.5 kPa.", "The temperature dropped."]
+    for call in model.chat.call_args_list:
+        assert json.loads(call.args[3])["assertion"]["facts"] == ["Pressure rose", "temperature fell"]
+
+
+def test_extra_capability_in_table(run):
+    (run / "report.md").write_text("| Meter | Measures pressure and flow | [1] |")
+    model = Mock()
+    model.chat.side_effect = [
+        dict(label="supported", evidence=[1], reason="Pressure recorded"),
+        dict(missing="flow measurement"),
+    ]
+    entry = verify(run, model)[0]
+    assert entry["label"] == "partly supported"
+    assert "flow" in entry["reason"]
+
+
+def test_known_source_lacks_text(run):
+    (run / "sources.json").write_text('[{"id": 1}, {"id": 2}]')
+    model = Mock()
+    assert verify(run, model)[1]["label"] == "no source text"
+    model.chat.assert_not_called()
+
+
+def test_numeric_difference_with_other_subject_is_not_direct_conflict(run):
+    (run / "report.md").write_text("Temperature rose by 4.5 K [1].")
+    model = Mock()
+    model.chat.return_value = dict(label="no source text", evidence=[], reason="No temperature data")
+    assert verify(run, model)[0]["label"] == "no source text"
+    model.chat.assert_called_once()
