@@ -1,6 +1,7 @@
 """Search with SearXNG, fetch pages, and turn HTML or PDFs into plain text."""
 
-from urllib.parse import urlsplit, urlunsplit
+import re
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import httpx
 import trafilatura
@@ -17,6 +18,29 @@ FETCH_HEADERS = {
 
 class TorUnavailable(RuntimeError):
     pass
+
+
+_ARXIV_ABS = re.compile(r"^https?://(?:www\.|export\.)?arxiv\.org/abs/([^?#]+?)/?$", re.I)
+_DOI = re.compile(r"\b(10\.\d{4,9}/[^\s?#&]+)")
+# A page shorter than this is likely an abstract or a stub: try the full text or an open-access copy
+FULL_TEXT_CHARS = 3000
+
+
+def arxiv_full_text(url: str) -> list[str]:
+    """arXiv abstract pages hold only the abstract: the HTML full text, then the PDF, instead."""
+    m = _ARXIV_ABS.match(url)
+    if not m:
+        return []
+    paper = m.group(1)
+    return [f"https://arxiv.org/html/{paper}", f"https://arxiv.org/pdf/{paper}"]
+
+
+def find_doi(*urls: str) -> str:
+    for u in urls:
+        m = _DOI.search(u or "")
+        if m:
+            return m.group(1).rstrip(".,;)")
+    return ""
 
 
 def normalise_url(url: str) -> str:
@@ -61,8 +85,63 @@ class Web:
         return out
 
     def fetch_text(self, url: str) -> tuple[str, str, str]:
-        """Return (title, text, final URL after redirects). Raises on network errors; returns empty
-        text if nothing readable."""
+        """Return (title, text, URL the text came from). For arXiv abstracts, read the full text;
+        when a page is blocked or only a stub and has a DOI, look for an open-access copy (OpenAlex).
+        Raises the first error if nothing could be read; returns empty text if nothing readable."""
+        tried, first_error, best = [], None, ("", "", url)
+        for candidate in arxiv_full_text(url) + [url]:
+            got = self._try(candidate, tried)
+            if isinstance(got, Exception):
+                first_error = first_error or got
+                continue
+            if len(got[1]) > len(best[1]):
+                best = got
+            if len(got[1]) >= FULL_TEXT_CHARS:
+                return got
+        doi = find_doi(url, best[2])
+        if doi:
+            for candidate in self.open_access_urls(doi):
+                got = self._try(candidate, tried)
+                if not isinstance(got, Exception) and len(got[1]) > len(best[1]):
+                    best = (got[0] or best[0], got[1], got[2])
+                    if len(got[1]) >= FULL_TEXT_CHARS:
+                        break
+        if not best[1] and first_error:
+            raise first_error
+        return best
+
+    def _try(self, url: str, tried: list[str]):
+        key = normalise_url(url)
+        if key in tried:
+            return RuntimeError("already tried")
+        tried.append(key)
+        try:
+            return self._fetch_one(url)
+        except Exception as e:
+            return e
+
+    def open_access_urls(self, doi: str) -> list[str]:
+        """Open-access copies of a paper (repository, preprint, publisher OA) from OpenAlex. Only the
+        DOI is sent, through the same connection as page fetches (Tor in Tor mode)."""
+        try:
+            r = self.client.get(f"https://api.openalex.org/works/doi:{quote(doi, safe='/')}",
+                                headers={"Accept": "application/json"})
+            r.raise_for_status()
+            work = r.json()
+        except Exception:
+            return []
+        urls = []
+        locations = [work.get("best_oa_location") or {}] + (work.get("locations") or [])
+        for loc in locations:
+            if not loc or not loc.get("is_oa"):
+                continue
+            for key in ("pdf_url", "landing_page_url"):
+                u = loc.get(key)
+                if u and u not in urls and not u.startswith("https://doi.org/"):
+                    urls.append(u)
+        return urls[:4]
+
+    def _fetch_one(self, url: str) -> tuple[str, str, str]:
         r = self.client.get(url)
         r.raise_for_status()
         final = str(r.url)
