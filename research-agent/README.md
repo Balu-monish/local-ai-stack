@@ -6,6 +6,8 @@ Local research reports with citations, built on the local AI stack (see the main
 plan queries (qwen3.5:9b)
   -> round: search (SearXNG, queries in parallel) -> fetch pages / PDFs (trafilatura / Docling;
             the next 3 pages download in the background while the model takes notes)
+            arXiv abstract links read as full text (HTML, else PDF); a blocked or stub page with a DOI
+            is replaced by an open-access copy found through OpenAlex (only the DOI is sent, via Tor)
             -> notes per page with verbatim quotes (qwen3.5:9b) -> drop notes whose quote isn't in the page
             -> each source labelled by type from its URL: peer-reviewed > preprint > institutional
                > news / web > vendor/market
