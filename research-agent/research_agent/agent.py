@@ -284,6 +284,7 @@ class Run:
     sections: list[dict] = field(default_factory=list)         # heading, covers, notes, notes_used, words
     source_topics: dict[int, dict] = field(default_factory=dict)  # id -> {topic: on|partly|off, reason}
     report_notes_dropped: dict[str, int] = field(default_factory=dict)  # why notes were kept out of the report
+    page_text: dict[int, str] = field(default_factory=dict, repr=False)  # source id -> text read (saved as pages/<id>.txt)
 
     @property
     def queries(self) -> list[str]:
@@ -614,6 +615,7 @@ class ResearchAgent:
                 continue
             s.status = "ok"
             read_ok += 1
+            run.page_text[s.id] = text
 
             squashed_text = _squash(text)
             seen_claims = {_squash(n.claim) for n in run.notes}
