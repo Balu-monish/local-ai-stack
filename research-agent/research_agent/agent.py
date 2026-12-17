@@ -11,6 +11,7 @@ from datetime import date
 
 from . import quality
 from .config import Config
+from .docs import Docs, QueryGuard, is_doc_url
 from .llm import LLM, unit
 from .web import Web, normalise_url
 
@@ -45,6 +46,9 @@ Look for:
 
 For each gap, write ONE short search-engine query (like a person would type) that would likely find
 sources filling it. Do not repeat or lightly reword queries already used.
+Sources labelled "your document" are the user's private files. Queries go to public search engines, so
+never put names, numbers, project terms or phrases taken from those notes into a query: describe the
+topic in general words instead.
 
 Priority, strictly:
 - high: a central part of the question has little or no evidence, so a report would be clearly incomplete
@@ -264,6 +268,8 @@ class Round:
     sources_read: int = 0
     notes_added: int = 0
     fetch_wait_s: float = 0.0  # time spent waiting for pages (the rest overlapped with note-taking)
+    withheld: list[dict] = field(default_factory=list)  # queries kept off the web: {query, words}
+    docs_read: int = 0
     stop_reason: str = ""
 
 
@@ -440,11 +446,15 @@ class ResearchAgent:
         # Downloads run in the background so the next pages are ready when the model finishes notes
         self._pool = ThreadPoolExecutor(max_workers=max(1, cfg.prefetch_pages), thread_name_prefix="fetch")
         self._fetches: dict[str, Future] = {}  # by normalised URL; kept across rounds until read
+        # Your documents (Open WebUI knowledge), searched alongside the web when collections are given
+        self.docs = Docs(cfg) if cfg.doc_collections else None
+        self.guard: QueryGuard | None = None
 
     def _fetch(self, url: str) -> Future:
         key = normalise_url(url)
         if key not in self._fetches:
-            self._fetches[key] = self._pool.submit(self.web.fetch_text, url)
+            read = self.docs.read if is_doc_url(url) else self.web.fetch_text
+            self._fetches[key] = self._pool.submit(read, url)
         return self._fetches[key]
 
     def run(self, question: str) -> Run:
@@ -455,6 +465,7 @@ class ResearchAgent:
 
     def _run(self, question: str) -> Run:
         run = Run(question=question)
+        self.guard = QueryGuard(question)
 
         first = Round(number=1, queries=self.plan(run))
         run.rounds.append(first)
@@ -546,17 +557,48 @@ class ResearchAgent:
         return [q.strip() for q in out["queries"] if q.strip()][: self.cfg.queries_per_round]
 
     def do_round(self, run: Run, rnd: Round, limit: int):
+        web_queries = []
         for q in rnd.queries:
-            self.log(f"  query: {q}")
-        candidates = self.search(rnd.queries)
-        self.log(f"  {len(candidates)} new results; reading up to {limit}")
+            leaks = self.guard.leaks(q) if self.docs else []
+            if leaks:
+                # words that only your documents contain: this query is used on your documents only
+                rnd.withheld.append({"query": q, "words": leaks})
+                self.log(f"  query (documents only, kept off the web: {', '.join(leaks)}): {q}")
+            else:
+                web_queries.append(q)
+                self.log(f"  query: {q}")
         notes_before, sources_before = len(run.notes), len(run.sources)
+        candidates = self.search(web_queries) if web_queries else []
+        self.log(f"  {len(candidates)} new web results; reading up to {limit}")
         self.read_sources(run, rnd, candidates, limit)
+        if self.docs:
+            found = self.search_docs(rnd.queries)
+            self.log(f"  {len(found)} new matching documents; reading up to {self.cfg.docs_per_round}")
+            before = len(run.sources)
+            self.read_sources(run, rnd, found, self.cfg.docs_per_round)
+            rnd.docs_read = sum(1 for s in run.sources[before:] if s.status == "ok")
         rnd.sources_tried = len(run.sources) - sources_before
         rnd.sources_read = sum(1 for s in run.sources[sources_before:] if s.status == "ok")
         rnd.notes_added = len(run.notes) - notes_before
-        self.log(f"  round {rnd.number}: {rnd.sources_read} sources read, {rnd.notes_added} notes added, "
-                 f"{rnd.fetch_wait_s:.0f} s waiting for pages")
+        self.log(f"  round {rnd.number}: {rnd.sources_read} sources read"
+                 + (f" ({rnd.docs_read} of your documents)" if self.docs else "")
+                 + f", {rnd.notes_added} notes added, {rnd.fetch_wait_s:.0f} s waiting for pages")
+
+    def search_docs(self, queries: list[str]) -> list[dict]:
+        """Search your documents with every query of the round (local only); best documents first,
+        skipping documents already read."""
+        best: dict[str, dict] = {}
+        for q in queries:
+            try:
+                results = self.docs.search(q)
+            except Exception as e:
+                self.log(f"  document search failed for {q!r}: {e}")
+                continue
+            for d in results:
+                key = normalise_url(d["url"])
+                if key not in self._tried_urls and (key not in best or d["score"] > best[key]["score"]):
+                    best[key] = d
+        return sorted(best.values(), key=lambda d: -d["score"])
 
     def search(self, queries: list[str]) -> list[dict]:
         """Search each query (in parallel) and interleave the results so no single query dominates.
@@ -568,6 +610,9 @@ class ResearchAgent:
             except Exception as e:
                 self.log(f"  search failed for {q!r}: {e}")
         seen, out = set(), []
+        for results in per_query:
+            for item in results:  # public text: words in it can't be private
+                self.guard.add_public(f"{item['title']} {item['snippet']}")
         for rank in range(self.cfg.results_per_query):
             for results in per_query:
                 if rank < len(results):
@@ -616,6 +661,10 @@ class ResearchAgent:
             s.status = "ok"
             read_ok += 1
             run.page_text[s.id] = text
+            if s.kind == "own":
+                self.guard.add_private(text)
+            else:
+                self.guard.add_public(f"{s.title} {text}")
 
             squashed_text = _squash(text)
             seen_claims = {_squash(n.claim) for n in run.notes}

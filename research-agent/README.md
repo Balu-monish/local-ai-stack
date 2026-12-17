@@ -42,11 +42,26 @@ Options:
 | `--max-total-sources N` | 30 | Pages read across all rounds |
 | `--report-model` | gpt-oss:20b | `qwen3.5:9b` is faster but writes a weaker report |
 | `--notes-model` | qwen3.5:9b | Model that plans, takes notes and finds gaps |
+| `--docs NAME` | none | Also search this Open WebUI knowledge collection (repeat for more); see "Your documents" |
 | `--no-save` | off | Print the report and write nothing to disk |
 
 Each gap round reads up to 8 more pages. A gap round that adds fewer than 8 notes ends the loop.
 
 Needs Ollama (127.0.0.1:11434), SearXNG (127.0.0.1:8888), Docling (127.0.0.1:5001) and Tor (127.0.0.1:9050) running.
+
+## Your documents
+
+`--docs "collection name"` searches an Open WebUI knowledge collection (Workspace > Knowledge) alongside the web. Each round's queries also go to Open WebUI's own document search (hybrid search and reranker), and the best-matching documents are read in full and noted like web pages, labelled "your document". Up to 4 documents are read per round.
+
+One-time setup:
+1. Admin Panel > Settings > General: turn on **Enable API Keys** and **API Key Endpoint Restrictions**, with allowed endpoints `/api/v1/knowledge,/api/v1/retrieval/query/collection,/api/v1/files` (new installs have this already).
+2. Settings > Account > API Keys: create a key and add `OPEN_WEBUI_API_KEY=sk-...` to the repo's `.env`.
+
+```
+.\.venv\Scripts\python.exe -m research_agent "your question" --docs "my papers"
+```
+
+**Document text stays local.** Documents are searched and read on 127.0.0.1 only. Web queries in gap rounds are written by the model after it has seen notes from your documents, so each one is checked before it is sent: a query containing any word or number that appears in your documents but not in the question, the web pages read or the web search results is used on your documents only, and logged as kept off the web (`rounds.json`, `withheld`). The gap prompt also tells the model never to put details from your documents into queries. The run folder (`notes.json`, `pages\`) holds document text; use `--no-save` to keep none.
 
 ## Privacy
 
@@ -82,9 +97,9 @@ Each run writes a folder under `runs\`:
 - Notes from sources judged off topic never reach the report; they stay in `notes.json`.
 - Page text is treated as untrusted data in the prompts.
 - In Tor mode, no page is fetched outside Tor.
+- With `--docs`, no word or number found only in your documents is sent in a web query.
 
 ## Still to do
 
-- 5d: search your own documents (Open WebUI knowledge) alongside the web, plus open-access scholarly sources (e.g. arXiv full text instead of abstract pages); never send private document text as a web query
 - 5e: run it from Open WebUI
 - 5f: check every citation against its source

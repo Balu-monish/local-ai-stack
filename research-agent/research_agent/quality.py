@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 # kind -> (score, label)
 KINDS = {
+    "own": (5, "your document"),
     "peer_reviewed": (5, "peer-reviewed"),
     "preprint": (4, "preprint"),
     "institutional": (3, "institutional"),
@@ -84,6 +85,8 @@ def _doi(url: str) -> str:
 
 def classify(url: str, final_url: str = "") -> str:
     """Return one of KINDS for a source, from the URL searched and the URL it ended up at."""
+    if url.startswith("knowledge://"):
+        return "own"
     urls = [u for u in (url, final_url) if u]
     hosts = [_host(u) for u in urls]
     doi = next((d for d in map(_doi, urls) if d), "")

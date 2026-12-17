@@ -1,20 +1,26 @@
 """Settings for the research agent. Override any endpoint with an environment variable."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
-def stack_mode() -> str:
-    """The stack's network mode from the repo's .env (set by stack-mode.ps1): "tor" (default) or "direct"."""
-    env = Path(__file__).resolve().parents[2] / ".env"
+def env_value(name: str) -> str:
+    """A setting from the repo's .env (secrets and the stack mode live there; it is never committed).
+    RA_ENV_FILE points at another .env, e.g. when running from a second checkout."""
+    env = Path(os.getenv("RA_ENV_FILE") or Path(__file__).resolve().parents[2] / ".env")
     try:
         for line in env.read_text(encoding="utf-8").splitlines():
-            if line.startswith("STACK_MODE="):
-                return line.split("=", 1)[1].strip().lower() or "tor"
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip()
     except OSError:
         pass
-    return "tor"
+    return ""
+
+
+def stack_mode() -> str:
+    """The stack's network mode (set by stack-mode.ps1): "tor" (default) or "direct"."""
+    return env_value("STACK_MODE").lower() or "tor"
 
 
 @dataclass
@@ -30,6 +36,14 @@ class Config:
     use_tor: bool = stack_mode() != "direct"
     tor_proxy: str = os.getenv("RA_TOR_PROXY", "socks5h://127.0.0.1:9050")
     save_run: bool = True                 # --no-save: print the report, write nothing to disk
+
+    # Your documents (5d): Open WebUI knowledge collections searched alongside the web (--docs NAME).
+    # Only on 127.0.0.1; document text never goes into a web query (see docs.QueryGuard).
+    openwebui_url: str = os.getenv("RA_OPENWEBUI_URL", "http://127.0.0.1:3000")
+    openwebui_api_key: str = field(default_factory=lambda: env_value("OPEN_WEBUI_API_KEY"), repr=False)
+    doc_collections: list[str] = field(default_factory=list)
+    docs_per_round: int = 4               # documents read per round (on top of web pages)
+    doc_passages_per_query: int = 8       # passages retrieved per query and collection to rank documents
 
     # Models: the small one plans and takes notes, the big one writes the report
     notes_model: str = "qwen3.5:9b"

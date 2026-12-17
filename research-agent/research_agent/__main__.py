@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .agent import ResearchAgent
 from .config import Config
+from .docs import DocsUnavailable
 from .web import TorUnavailable
 
 
@@ -26,6 +27,8 @@ def main():
     p.add_argument("--max-sources", type=int, help="pages read in round 1 (default 12)")
     p.add_argument("--rounds", type=int, help="max rounds; 1 = single pass without gap rounds (default 3)")
     p.add_argument("--max-total-sources", type=int, help="pages read across all rounds (default 30)")
+    p.add_argument("--docs", action="append", metavar="COLLECTION",
+                   help="also search this Open WebUI knowledge collection (by name; repeat for more)")
     p.add_argument("--no-save", action="store_true", help="print the report only; write nothing to disk")
     p.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "runs"))
     a = p.parse_args()
@@ -50,6 +53,8 @@ def main():
         cfg.max_total_sources = a.max_total_sources
     if a.no_save:
         cfg.save_run = False
+    if a.docs:
+        cfg.doc_collections = a.docs
 
     run_dir = None
     log_file = None
@@ -66,7 +71,15 @@ def main():
             log_file.flush()
 
     t0 = time.time()
-    agent = ResearchAgent(cfg, log=log)
+    try:
+        agent = ResearchAgent(cfg, log=log)
+        if agent.docs:
+            names = agent.docs.use(cfg.doc_collections)
+            log(f"YOUR DOCUMENTS: searching {', '.join(names.values())} in Open WebUI (local only; "
+                "document text is never put into a web query)")
+    except DocsUnavailable as e:
+        log(f"STOPPED: {e}.")
+        return 2
 
     if cfg.use_tor:
         try:
@@ -109,6 +122,10 @@ def main():
     for r in run.rounds:
         log(f"  round {r.number}: {len(r.queries)} queries, {r.sources_read} sources read, {r.notes_added} notes")
     log(f"  stopped because: {run.stop_reason}")
+    withheld = [w for r in run.rounds for w in r.withheld]
+    if agent.docs:
+        log(f"  your documents read: {sum(r.docs_read for r in run.rounds)}; "
+            f"queries kept off the web: {len(withheld)}")
     log(f"  sources read: {run.sources_read}/{len(run.sources)}")
     log(f"  notes kept: {len(run.notes)}, dropped (unverified quote): {len(run.dropped_notes)}, "
         f"used in report: {run.report_notes_used}")
