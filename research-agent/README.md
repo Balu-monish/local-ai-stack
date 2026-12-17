@@ -64,6 +64,7 @@ Each run writes a folder under `runs\`:
 | `usage.json` | Every model call: tokens in/out, time, and whether it stayed within 16K |
 | `rounds.json` | Each round's queries, the gaps they targeted, sources and notes added, why the loop stopped, and the gaps still open |
 | `analysis.json` | The report's sections (notes assigned and used, words) and the disagreements found, with the claims behind them |
+| `pages/<id>.txt` | The full text read from each source (numbered as in `sources.json`); the notes model saw up to the first two 24k-character chunks of it. Used to check citations without fetching again |
 | `log.txt` | The progress log |
 
 ## Guarantees

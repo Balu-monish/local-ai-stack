@@ -90,6 +90,11 @@ def main():
         (run_dir / "notes.json").write_text(json.dumps(
             {"kept": [asdict(n) for n in run.notes], "dropped": [asdict(n) for n in run.dropped_notes]},
             indent=2), encoding="utf-8")
+        # The text each note was taken from, so citations can be checked later without refetching
+        pages = run_dir / "pages"
+        pages.mkdir()
+        for sid, text in run.page_text.items():
+            (pages / f"{sid}.txt").write_text(text, encoding="utf-8")
         (run_dir / "usage.json").write_text(json.dumps(usage, indent=2), encoding="utf-8")
         (run_dir / "rounds.json").write_text(json.dumps(
             {"stop_reason": run.stop_reason, "rounds": [asdict(r) for r in run.rounds],

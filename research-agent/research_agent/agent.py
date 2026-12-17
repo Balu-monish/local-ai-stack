@@ -254,6 +254,7 @@ class Run:
     disagreements: list[dict] = field(default_factory=list)
     claim_groups_checked: int = 0
     sections: list[dict] = field(default_factory=list)         # heading, covers, notes, notes_used, words
+    page_text: dict[int, str] = field(default_factory=dict, repr=False)  # source id -> text read (saved as pages/<id>.txt)
 
     @property
     def queries(self) -> list[str]:
@@ -551,6 +552,7 @@ class ResearchAgent:
                 continue
             s.status = "ok"
             read_ok += 1
+            run.page_text[s.id] = text
 
             squashed_text = _squash(text)
             seen_claims = {_squash(n.claim) for n in run.notes}
