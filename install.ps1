@@ -18,6 +18,9 @@
 .PARAMETER SkipReportModel
   Don't pull gpt-oss:20b (~13 GB). The research agent then needs --report-model qwen3.5:9b.
 
+.PARAMETER SkipCoding
+  Skip local coding setup. New opencode installs require Node.js with npm.
+
 .PARAMETER Rebrand
   Build and use a de-branded Open WebUI image (open-webui-custom/). Read the licence note in README.md first.
 
@@ -29,6 +32,7 @@ param(
     [string]$InstallDir = $(if (Test-Path 'D:\') { 'D:\AI' } else { 'C:\AI' }),
     [switch]$WithAbliterated,
     [switch]$SkipReportModel,
+    [switch]$SkipCoding,
     [switch]$Rebrand,
     [int]$WslMemoryGB = 6
 )
@@ -72,6 +76,11 @@ function Set-UserEnv($name, $value) {
 
 # ---------------------------------------------------------------------------------------------
 Write-Step 'Checking prerequisites'
+
+if (-not $SkipCoding -and -not (Get-Command opencode -ErrorAction SilentlyContinue) -and
+    -not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
+    Stop-Install 'Install Node.js with npm for opencode, or re-run with -SkipCoding.'
+}
 
 if ([Environment]::OSVersion.Version.Build -lt 22000) { Write-Note 'Not Windows 11; this has only been used on Windows 11.' }
 
@@ -187,44 +196,59 @@ if (-not (Test-Path $envFile)) {
 
 if ($Rebrand) {
     Write-Step 'Building the de-branded Open WebUI image'
-    docker pull ghcr.io/open-webui/open-webui:main
-    docker build -t local-ai-webui (Join-Path $Root 'open-webui-custom')
-    if ($LASTEXITCODE -ne 0) { Stop-Install 'The rebrand build failed (an Open WebUI update may have changed its files). Re-run without -Rebrand.' }
-    (Get-Content $envFile -Raw) -replace '(?m)^OPENWEBUI_IMAGE=.*$', 'OPENWEBUI_IMAGE=local-ai-webui' | Set-Content -Path $envFile -Encoding ascii
+    if (-not (docker image ls -q local-ai-webui:latest)) {
+        docker build --pull -t local-ai-webui (Join-Path $Root 'open-webui-custom')
+        if ($LASTEXITCODE -ne 0) { Stop-Install 'The rebrand build failed. Re-run without -Rebrand.' }
+    }
+    $settings = Get-Content $envFile -Raw
+    if ($settings -notmatch '(?m)^OPENWEBUI_IMAGE=local-ai-webui\r?$') {
+        $settings -replace '(?m)^OPENWEBUI_IMAGE=[^\r\n]*', 'OPENWEBUI_IMAGE=local-ai-webui' |
+            Set-Content -Path $envFile -Encoding ascii -NoNewline
+    }
     Write-Ok 'using image local-ai-webui'
 }
 
 # ---------------------------------------------------------------------------------------------
 Write-Step 'Containers'
 
-# Containers with these names that were created by hand (docker run) are replaced; data lives in volumes and is kept.
-foreach ($name in 'open-webui', 'searxng', 'docling', 'kokoro') {
-    $project = docker inspect $name --format '{{index .Config.Labels "com.docker.compose.project"}}' 2>$null
-    if ($LASTEXITCODE -eq 0 -and $project -ne 'local-ai-stack') {
-        Write-Note "replacing the hand-made '$name' container (its data volume is kept)"
-        docker rm -f $name | Out-Null
-    }
-}
-
+# Let Compose report name conflicts without removing unrelated containers.
 # Brings up Tor first (everything waits for it), then the services on the locked-down network.
-docker compose --project-directory $Root up -d --build
+docker compose --project-directory $Root up -d
 if ($LASTEXITCODE -ne 0) { Stop-Install 'docker compose failed. If Tor did not become healthy, check: docker logs tor' }
 
 Write-Host '  waiting for Open WebUI (the first start can take a few minutes)...'
 if (-not (Wait-Url 'http://127.0.0.1:3000/health' 600)) { Stop-Install 'Open WebUI did not come up. Check: docker logs open-webui' }
 
-docker cp (Join-Path $Root 'scripts\fetch-models.py') open-webui:/tmp/fetch-models.py
-docker exec open-webui python3 /tmp/fetch-models.py
-if ($LASTEXITCODE -ne 0) { Stop-Install 'Downloading the reranker / whisper models failed; check the internet connection and re-run.' }
-docker restart open-webui | Out-Null
-if (-not (Wait-Url 'http://127.0.0.1:3000/health' 300)) { Stop-Install 'Open WebUI did not come back after restart. Check: docker logs open-webui' }
+docker exec open-webui sh -c 'test -f /app/backend/data/models/bge-reranker-base/model.safetensors && test -d /app/backend/data/cache/whisper/models/models--Systran--faster-whisper-small'
+if ($LASTEXITCODE -ne 0) {
+    docker cp (Join-Path $Root 'scripts\fetch-models.py') open-webui:/tmp/fetch-models.py
+    if ($LASTEXITCODE -ne 0) { Stop-Install 'Could not copy model installer.' }
+    docker exec open-webui python3 /tmp/fetch-models.py
+    if ($LASTEXITCODE -ne 0) { Stop-Install 'Downloading the reranker / whisper models failed; check the internet connection and re-run.' }
+    docker restart open-webui | Out-Null
+    if (-not (Wait-Url 'http://127.0.0.1:3000/health' 300)) { Stop-Install 'Open WebUI did not come back after restart. Check: docker logs open-webui' }
+} else { Write-Ok 'reranker and whisper already present' }
 Write-Ok 'containers running'
 
 # Add-ons (the "Save & erase" button). They belong to the admin account, so on a fresh install this
 # waits until the account exists; run scripts\install-functions.ps1 after creating it.
-& (Join-Path $Root 'scripts\install-functions.ps1') | Out-Null
-if ($LASTEXITCODE -eq 0) { Write-Ok 'Open WebUI add-ons installed (Save & erase)' }
-else { $addonsPending = $true; Write-Note 'Add-ons not installed yet: create your account first (see "Next" below).' }
+$addonsPending = $false
+$checkAddons = @'
+import sqlite3
+db = sqlite3.connect('file:/app/backend/data/webui.db?mode=ro', uri=True)
+ids = {row[0] for row in db.execute('select id from function')}
+print(int({'save_and_erase', 'tor_only'} <= ids))
+'@
+$installed = $checkAddons | docker exec -i open-webui python3 -
+if ($LASTEXITCODE -ne 0) { Stop-Install 'Could not check installed add-ons.' }
+if ($installed -eq '1') {
+    Write-Ok 'Open WebUI add-ons already installed (run scripts\install-functions.ps1 to update)'
+} else {
+    & (Join-Path $Root 'scripts\install-functions.ps1') | Out-Null
+    if ($LASTEXITCODE -eq 0) { Write-Ok 'Open WebUI add-ons installed' }
+    elseif ($LASTEXITCODE -eq 2) { $addonsPending = $true; Write-Note 'Create your account first (see Next below).' }
+    else { Stop-Install 'Open WebUI add-on installation failed.' }
+}
 
 # ---------------------------------------------------------------------------------------------
 Write-Step 'Ollama models'
@@ -249,13 +273,19 @@ if (-not $python) {
     Write-Note 'skipped (no Python 3.12)'
 } else {
     if (-not (Test-Path $venvPy)) { & $python[0] $python[1] -m venv (Join-Path $agentDir '.venv') }
-    & $venvPy -m pip install --quiet --upgrade pip
-    & $venvPy -m pip install --quiet -r (Join-Path $agentDir 'requirements.txt')
+    & $venvPy -m pip install --disable-pip-version-check --quiet -r (Join-Path $agentDir 'requirements.txt')
     if ($LASTEXITCODE -ne 0) { Stop-Install 'Installing the research agent packages failed.' }
     Write-Ok 'virtual environment ready'
 }
 
 # ---------------------------------------------------------------------------------------------
+Write-Step 'Local coding'
+if ($SkipCoding) { Write-Note 'skipped (-SkipCoding)' }
+else {
+    & (Join-Path $Root 'scripts\install-coding.ps1')
+    Write-Ok 'opencode ready'
+}
+
 Write-Step 'Health check'
 
 $checks = [ordered]@{
