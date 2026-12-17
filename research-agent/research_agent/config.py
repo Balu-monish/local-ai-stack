@@ -64,6 +64,13 @@ class Config:
     section_notes_chars: int = 24000      # ~6k tokens of notes per section call
     summary_input_chars: int = 28000      # written sections shown to the summary call
 
+    # Off-topic material is kept out of the report: a topic check labels each source on / partly / off
+    # the question; off-topic sources are left out, partly relevant ones keep only their strongest notes
+    min_report_relevance: int = 3         # notes rated below this (1-5) never reach the report
+    partly_min_relevance: int = 4         # notes from sources judged "partly" on topic need at least this
+    topic_claims_per_source: int = 4      # claims shown per source to the topic check
+    topic_sources_per_check: int = 15
+
     # Where sources disagree: similar claims from different sources are grouped (by embedding
     # similarity, after removing what all notes share) and checked for real disagreement
     similar_claim_threshold: float = 0.55

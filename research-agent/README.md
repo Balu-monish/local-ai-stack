@@ -13,12 +13,15 @@ plan queries (qwen3.5:9b)
      ... until no important gaps (round 2: high or medium; later rounds: high only),
          the round or source limit, or a round adds few notes
   -> report, section by section:
+       off-topic check: each source judged on / partly / off the question (qwen3.5:9b);
+         off-topic sources and notes rated below 3 are left out, partly relevant sources keep only notes rated 4-5
        where sources disagree: similar claims from different sources grouped (nomic-embed-text),
          each group checked for real disagreement (qwen3.5:9b)
        outline: 3-6 sections (qwen3.5:9b); each note goes to its closest section (embeddings)
        each section written from its own notes (gpt-oss:20b), better sources first
        summary + gaps and limitations (gpt-oss:20b), from the written sections and the open gaps
      -> citations not backed by that part's notes removed and reported; references built by code
+     -> sentences resting only on vendor/market sources that don't say so get "(market/vendor source)"
 ```
 
 ## Run
@@ -63,7 +66,7 @@ Each run writes a folder under `runs\`:
 | `sources.json` | Every source tried, and whether it was read, too short, or failed |
 | `usage.json` | Every model call: tokens in/out, time, and whether it stayed within 16K |
 | `rounds.json` | Each round's queries, the gaps they targeted, sources and notes added, why the loop stopped, and the gaps still open |
-| `analysis.json` | The report's sections (notes assigned and used, words) and the disagreements found, with the claims behind them |
+| `analysis.json` | The report's sections (notes assigned and used, words), the disagreements found with the claims behind them, each source's topic verdict, and how many notes were left out of the report and why |
 | `log.txt` | The progress log |
 
 ## Guarantees
@@ -72,7 +75,8 @@ Each run writes a folder under `runs\`:
 - Notes must quote the page word for word; notes whose quote can't be found are dropped.
 - The report only sees notes, not pages, and cites by source number. The references list is built by code, so URLs can't be invented. Each section may only cite sources in the notes it was given; any other citation is removed and listed in the run summary.
 - Reference markers copied from papers into notes (like "[34]") are stripped, so they can't be mistaken for source numbers.
-- Source types are a heuristic from the URL (domain, DOI), not a check of the page.
+- Source types are a heuristic from the URL (domain, DOI, journal paths), not a check of the page.
+- Notes from sources judged off topic never reach the report; they stay in `notes.json`.
 - Page text is treated as untrusted data in the prompts.
 - In Tor mode, no page is fetched outside Tor.
 

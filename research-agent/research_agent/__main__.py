@@ -96,7 +96,8 @@ def main():
              "remaining_gaps": run.remaining_gaps}, indent=2), encoding="utf-8")
         (run_dir / "analysis.json").write_text(json.dumps(
             {"sections": run.sections, "claim_groups_checked": run.claim_groups_checked,
-             "disagreements": run.disagreements}, indent=2), encoding="utf-8")
+             "disagreements": run.disagreements, "source_topics": run.source_topics,
+             "notes_left_out_of_report": run.report_notes_dropped}, indent=2), encoding="utf-8")
 
     log("")
     log(f"Done in {(time.time() - t0) / 60:.1f} min")

@@ -23,7 +23,7 @@ VENDOR_HOSTS = (
     "globenewswire.com", "prnewswire.com", "businesswire.com", "einpresswire.com", "openpr.com",
     "verifiedmarketresearch.com", "marketresearchfuture.com", "gminsights.com", "factmr.com",
     "futuremarketinsights.com", "transparencymarketresearch.com", "databridgemarketresearch.com",
-    "technavio.com", "idtechex.com", "statista.com", "medium.com", "linkedin.com",
+    "technavio.com", "idtechex.com", "statista.com",
 )
 VENDOR_WORDS = re.compile(r"market(research|insight|report|analysis|s?and)|press-?release", re.I)
 
@@ -55,7 +55,14 @@ PEER_HOSTS = (
     "degruyter.com", "karger.com", "thieme-connect.com", "jamanetwork.com", "nejm.org",
     "aip.org", "pubs.aip.org", "spiedigitallibrary.org", "optica.org", "royalsocietypublishing.org",
     "scitation.org", "worldscientific.com", "ingentaconnect.com", "sciopen.com", "oaepublish.com",
+    "neurips.cc", "icml.cc", "iclr.cc", "roboticsproceedings.org", "ijcai.org",
 )
+# Journals hosted on a university or society domain: Open Journal Systems paths, journal subdomains
+JOURNAL_PATH = re.compile(r"/index\.php/[^/]+/article/|/ojs/", re.I)
+JOURNAL_HOST = re.compile(r"^(e-?journals?|journals?|jurnal|ojs|revistas?|revues?)\.", re.I)
+# University repositories (theses, accepted manuscripts): institutional
+REPOSITORY_HOST = re.compile(r"^(iris|eprints|dspace|repository|researchrepository|repositorio|"
+                             r"scholarship|escholarship|digitalcommons|research-repository)\.", re.I)
 DOI_HOSTS = ("doi.org", "dx.doi.org", "oadoi.org")
 
 INSTITUTIONAL = re.compile(r"(\.edu|\.gov|\.mil|\.int|\.ac\.[a-z]{2}|\.edu\.[a-z]{2}|\.gov\.[a-z]{2}"
@@ -81,8 +88,10 @@ def classify(url: str, final_url: str = "") -> str:
     hosts = [_host(u) for u in urls]
     doi = next((d for d in map(_doi, urls) if d), "")
 
+    institutional = any(INSTITUTIONAL.search(h) for h in hosts)
+    # "press-release" in the path means vendor PR, except on a university or government site
     if any(_on(h, VENDOR_HOSTS) or VENDOR_WORDS.search(h) for h in hosts) or \
-            any(VENDOR_WORDS.search(urlsplit(u).path) for u in urls):
+            (not institutional and any(VENDOR_WORDS.search(urlsplit(u).path) for u in urls)):
         return "vendor"
     if any(_on(h, PREPRINT_HOSTS) for h in hosts) or doi.startswith(PREPRINT_DOI):
         return "preprint"
@@ -92,7 +101,9 @@ def classify(url: str, final_url: str = "") -> str:
         return "peer_reviewed"
     if doi and any(_on(h, DOI_HOSTS) for h in hosts):
         return "peer_reviewed"  # a DOI that isn't a preprint's: almost always a journal or proceedings
-    if any(INSTITUTIONAL.search(h) for h in hosts):
+    if any(JOURNAL_PATH.search(urlsplit(u).path) for u in urls) or any(JOURNAL_HOST.search(h) for h in hosts):
+        return "peer_reviewed"
+    if institutional or any(REPOSITORY_HOST.search(h) for h in hosts):
         return "institutional"
     return "web"
 
