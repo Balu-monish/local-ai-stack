@@ -72,6 +72,7 @@ services:
       # Speed: no extra model call after every reply (chat titles stay on)
       ENABLE_FOLLOW_UP_GENERATION: "false"
       ENABLE_TAGS_GENERATION: "false"
+      ENABLE_RETRIEVAL_QUERY_GENERATION: "false"  # no model call to rewrite the question before document search (3.3 s -> 1.6 s); web search rewriting stays on
 
       # Documents: Docling parser, nomic embeddings via Ollama, hybrid search + local reranker
       CONTENT_EXTRACTION_ENGINE: docling
