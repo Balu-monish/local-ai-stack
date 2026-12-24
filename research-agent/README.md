@@ -24,6 +24,7 @@ plan queries (qwen3.5:9b)
        summary + gaps and limitations (gpt-oss:20b), from the written sections and the open gaps
      -> citations not backed by that part's notes removed and reported; references built by code
      -> sentences resting only on vendor/market sources that don't say so get "(market/vendor source)"
+     -> images and embedded HTML removed, so opening a report never loads anything from the web
 ```
 
 ## Run
@@ -63,6 +64,19 @@ One-time setup:
 
 **Document text stays local.** Documents are searched and read on 127.0.0.1 only. Web queries in gap rounds are written by the model after it has seen notes from your documents, so each one is checked before it is sent: a query containing any word or number that appears in your documents but not in the question, the web pages read or the web search results is used on your documents only, and logged as kept off the web (`rounds.json`, `withheld`). The gap prompt also tells the model never to put details from your documents into queries. The run folder (`notes.json`, `pages\`) holds document text; use `--no-save` to keep none.
 
+## From Open WebUI
+
+`..\scripts\start-research-runner.ps1` starts a small local service (`research_agent/runner.py`) that the **Research** model in Open WebUI calls. It listens on 127.0.0.1:8765, asks for the token in `.env` (`RESEARCH_RUNNER_TOKEN`, created by `install-functions.ps1`), and only accepts a question and a few limited options. One run at a time. The run itself is the same as from the terminal, including the Tor check. Runs are saved in `runs\ui-<id>\`, also when started from a Temporary Chat.
+
+## Checking and testing
+
+```
+.\.venv\Scripts\python.exe -m research_agent.citecheck runs\<run>                              # check a report's citations
+.\.venv\Scripts\python.exe -m research_agent.rereport runs\<run> --report-model qwen3.5:9b     # new report from saved notes
+.\.venv\Scripts\python.exe -m research_agent.promptcheck runs\<run> --repeat 3                 # old prompts vs new, on your models
+python -m pytest tests                                                                         # offline tests, no models needed
+```
+
 ## Privacy
 
 - **The agent follows the stack's mode** (`..\stack-mode.ps1 tor|direct`). In **Tor mode** (default), page fetches go through Tor only (`socks5h`, so DNS lookups go through Tor too), with the same headers Tor Browser sends.
@@ -101,5 +115,5 @@ Each run writes a folder under `runs\`:
 
 ## Still to do
 
-- 5e: run it from Open WebUI
-- 5f: check every citation against its source
+- Test `--docs` and the Research model against a live Open WebUI
+- Citation checker accuracy; then a full run checked end to end

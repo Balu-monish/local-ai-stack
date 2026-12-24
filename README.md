@@ -87,6 +87,7 @@ The first install downloads about 27 GB, which takes 1–2 hours on a typical co
 .\install.ps1 -WithAbliterated                   # add the uncensored secondary model (~6.6 GB)
 .\install.ps1 -SkipReportModel                   # under 24 GB RAM: skip gpt-oss:20b (~13 GB)
 .\install.ps1 -WslMemoryGB 8                     # memory cap for Docker (default 6 GB)
+.\install.ps1 -SkipCoding                        # skip opencode (it needs Node.js with npm)
 .\install.ps1 -Rebrand                           # de-branded Open WebUI; see "Credits and licences"
 ```
 
@@ -115,6 +116,10 @@ cd research-agent
 .\.venv\Scripts\python.exe -m research_agent "tactile sensing for robot hands, 2024-26"
 ```
 Each run writes a folder under `research-agent\runs\` with the report, every source, all notes (kept and dropped), per-round details and model usage. Runs are never committed. See [`research-agent/README.md`](research-agent/README.md) for all options (`--rounds`, `--max-sources`, `--report-model`, ...).
+
+- **Your own documents too:** add `--docs "collection name"` to search an Open WebUI knowledge collection alongside the web. Needs a one-time API key; words found only in your documents are never put in a web query.
+- **Check a report's citations:** `.\.venv\Scripts\python.exe -m research_agent.citecheck runs\<run folder>` compares each citation with the saved source text and writes `verification.json`. Treat the labels as pointers for your own check, not as proof.
+- **From the chat:** run `.\scripts\install-functions.ps1` once, start `.\scripts\start-research-runner.ps1` and keep its window open, then pick **Research** as the model and send your question. One run at a time. Runs are saved under `research-agent\runs\` even when started from a Temporary Chat.
 
 ### Coding (opencode, local models)
 ```powershell
@@ -210,6 +215,7 @@ If you use the rebranded image, rebuild it after pulling: `docker build -t local
 | SearXNG won't start | It refuses to run unless its traffic goes through Tor. Check `docker logs tor`; Tor needs a minute to connect at start. |
 | Research agent says "STOPPED: can't reach the internet through Tor" | Start the stack (`docker compose up -d`) and wait for `tor` to be healthy (`docker ps`), or switch to direct mode. |
 | No "Tor only" toggle in the chat box | Run `.\scripts\install-functions.ps1`, then reload the page. |
+| The Research model says the runner isn't answering | Run `.\scripts\start-research-runner.ps1` and keep its window open. After updating from an older version, also run `docker compose up -d --force-recreate gateway` once. |
 | No Save & erase button under replies | Run `.\scripts\install-functions.ps1` (needs your account to exist), then reload the page. |
 | Save & erase says the folder isn't allowed | Only folders inside the archive folder (`CHAT_ARCHIVE_DIR` in `.env`) are shared with Open WebUI. To use another location, change `CHAT_ARCHIVE_DIR`, run `docker compose up -d`, then `.\scripts\install-functions.ps1`. |
 | Changes to `docker-compose.yml` have no effect | See the first-start note under [Configuration](#configuration). |
@@ -237,7 +243,8 @@ gateway/                    nginx forwards between the locked-down network and t
 scripts/fetch-models.py     one-off reranker and whisper download
 scripts/check-privacy.ps1   checks that no container can reach the internet except through Tor
 scripts/install-functions.ps1  adds or updates the Open WebUI add-ons
-open-webui-functions/       Open WebUI add-ons (Save & erase, Tor only)
+scripts/start-research-runner.ps1  lets the Research model in Open WebUI start runs
+open-webui-functions/       Open WebUI add-ons (Save & erase, Tor only, Research)
 open-webui-custom/          optional de-branded Open WebUI image (Dockerfile + rebrand.py)
 research-agent/             the research agent (Python)
 coding/                     opencode config and coding rules (AGENTS.md)
@@ -245,9 +252,8 @@ scripts/install-coding.ps1  installs opencode and copies its config and rules
 ```
 
 ## Roadmap
-- **Your documents + the web** in one research run, plus open-access scholarly sources.
-- **Run research from Open WebUI** as a tool.
-- **Citation checking:** check every citation against its source.
+- **More accurate citation checking**, measured against hand-labelled citations.
+- **Live testing** of document search in research runs and of the Research model in Open WebUI.
 
 ## Credits and licences
 This project ties together, and does not include, these components, each under its own licence:
