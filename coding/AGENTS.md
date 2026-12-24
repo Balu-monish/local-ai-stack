@@ -1,18 +1,18 @@
 # Coding rules
 
-Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
+Guidelines to avoid common coding mistakes. If a project has its own rules, those win.
 
 **Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
 
 ## 1. Think Before Coding
 
-**Don't assume. Don't hide confusion. Surface tradeoffs.**
+**Ask before you edit, not halfway through. Don't hide confusion. Surface tradeoffs.**
 
 Before implementing:
-- State your assumptions explicitly. If uncertain, ask.
+- State your assumptions. Ask only if a wrong guess would change the result.
 - If multiple interpretations exist, present them - don't pick silently.
 - If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name what's confusing. Ask.
+- Once the goal is clear, work until it's verified (section 4) without asking again.
 
 ## 2. Simplicity First
 
@@ -64,14 +64,14 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 **Each session starts where the last one stopped.**
 
-- At the start of a session, if `HANDOFF.md` exists in the project root, read it before anything else.
+- At the start of a session, if `HANDOFF.md` exists in the project root, read its first 80 lines before anything else.
 - When the user says "handoff", or a task is finished, update `HANDOFF.md`:
   - **State:** what works now, what is half-done
   - **Changed:** files touched this session and why
   - **Decisions:** choices made and the reason for each
   - **Next:** the next steps, in order
   - **Gotchas:** anything that surprised you or broke
-- Keep it short. Replace outdated lines instead of appending forever. Never put secrets in it.
+- Keep it under 80 lines. Replace outdated lines instead of adding to them. Never put secrets in it.
 
 ---
 
