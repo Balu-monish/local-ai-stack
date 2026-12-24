@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from research_agent.citecheck import verify, citations
+from research_agent.citecheck import SCHEMA, verify, citations
 
 
 @pytest.fixture
@@ -147,3 +147,16 @@ def test_numeric_difference_with_other_subject_is_not_direct_conflict(run):
     model.chat.return_value = dict(label="no source text", evidence=[], reason="No temperature data")
     assert verify(run, model)[0]["label"] == "no source text"
     model.chat.assert_called_once()
+
+
+def test_rejection_without_a_quote_is_kept(run):
+    (run / "report.md").write_text("Pressure climbed quickly [1].")
+    model = Mock()
+    model.chat.return_value = dict(label="not supported", evidence=[], reason="Nothing about speed")
+    entry = verify(run, model)[0]
+    assert entry["label"] == "not supported"
+    assert entry["reason"].startswith("Check by hand")
+
+
+def test_label_comes_last():
+    assert list(SCHEMA["properties"]) == ["evidence", "reason", "label"]
