@@ -128,10 +128,7 @@ def test_table_evidence_is_separate_per_source(run):
 def test_extra_capability_in_table(run):
     (run / "report.md").write_text("| Meter | Measures pressure and flow | [1] |")
     model = Mock()
-    model.chat.side_effect = [
-        dict(label="supported", evidence=[1], reason="Pressure recorded"),
-        dict(missing="flow measurement"),
-    ]
+    model.chat.return_value = dict(label="supported", evidence=[1], reason="Pressure recorded")
     entry = verify(run, model)[0]
     assert entry["label"] == "partly supported"
     assert "flow" in entry["reason"]
