@@ -75,6 +75,8 @@ class Filter:
         reasons = []
         if (body.get("features") or {}).get("web_search"):
             reasons.append("web search")
+        if body.get("model") == "research":
+            reasons.append("a research run")
         messages = body.get("messages") or []
         last_user = next((m for m in reversed(messages) if m.get("role") == "user"), None)
         if last_user:

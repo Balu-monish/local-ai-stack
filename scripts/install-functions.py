@@ -16,7 +16,7 @@ from open_webui.models.functions import FunctionForm, FunctionMeta, Functions  #
 from open_webui.models.users import Users  # noqa: E402
 from open_webui.utils.plugin import extract_frontmatter  # noqa: E402
 
-ADDONS = {"save_and_erase": "action", "tor_only": "filter"}
+ADDONS = {"save_and_erase": "action", "tor_only": "filter", "research": "pipe"}
 
 
 async def main():
@@ -46,6 +46,10 @@ async def main():
         if host_folder and "HOST_FOLDER" in content:
             valves = await Functions.get_function_valves_by_id(fid) or {}
             await Functions.update_function_valves_by_id(fid, {**valves, "HOST_FOLDER": host_folder})
+        token = os.environ.get("RESEARCH_RUNNER_TOKEN")
+        if token and "RUNNER_TOKEN" in content:
+            valves = await Functions.get_function_valves_by_id(fid) or {}
+            await Functions.update_function_valves_by_id(fid, {**valves, "RUNNER_TOKEN": token})
     return 0
 
 
