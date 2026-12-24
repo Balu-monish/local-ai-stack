@@ -256,6 +256,8 @@ scripts/install-coding.ps1  installs opencode and copies its config and rules
 - **Live testing** of document search in research runs and of the Research model in Open WebUI.
 
 ## Credits and licences
+This repository's own code is under the [MIT License](LICENSE).
+
 This project ties together, and does not include, these components, each under its own licence:
 [Ollama](https://github.com/ollama/ollama) ·
 [Open WebUI](https://github.com/open-webui/open-webui) ·
